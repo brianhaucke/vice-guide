@@ -1,69 +1,120 @@
-import Image from "next/image";
+import CounselorComposer from "./counselor-composer";
+
+const STEPS = [
+  {
+    title: "Tell Game Counselor which game you’re playing.",
+    detail: "Any genre works, from sprawling RPGs to tight puzzle games.",
+  },
+  {
+    title: "Describe what you’re stuck on.",
+    detail: "A quest, a boss, a build, or a mechanic that just isn’t clicking.",
+  },
+  {
+    title: "Get clear guidance that helps you move forward.",
+    detail: "Pick a quick answer, a step-by-step walkthrough, or tips to level up your play.",
+  },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <>
+      <header className="border-b border-line">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+          <a href="#top" className="flex items-center gap-3 rounded-lg">
+            <span
+              aria-hidden="true"
+              className="grid size-9 place-items-center rounded-lg bg-grape/15 ring-1 ring-grape/40"
+            >
+              <span className="pixel-dpad" />
+            </span>
+            <span className="text-lg font-bold tracking-tight">Game Counselor</span>
+          </a>
+          <nav aria-label="Main">
+            <ul className="flex items-center gap-1 text-sm font-medium sm:text-base">
+              <li>
+                <a
+                  href="#how-it-works"
+                  className="rounded-lg px-3 py-2 text-muted transition-colors hover:bg-panel hover:text-foreground"
+                >
+                  How it works
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#about"
+                  className="rounded-lg px-3 py-2 text-muted transition-colors hover:bg-panel hover:text-foreground"
+                >
+                  About
+                </a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+      </header>
+
+      <main id="top" className="mx-auto w-full max-w-6xl flex-1 scroll-mt-4 px-4 sm:px-6">
+        <section aria-labelledby="hero-heading" className="pt-12 pb-8 sm:pt-16 sm:pb-10">
+          <p className="font-mono text-sm uppercase tracking-widest text-lime">
+            Your friendly gaming companion
+          </p>
+          <div aria-hidden="true" className="pixel-rule mt-3 w-20" />
+          <h1
+            id="hero-heading"
+            className="mt-6 max-w-3xl text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl"
+          >
+            Every game has a way forward.
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
+            Stuck on a quest, a tough boss, a confusing mechanic, or a build that isn’t working?
+            Game Counselor helps you through the difficult moments so you can get back to playing.
+          </p>
+          <p className="mt-4 max-w-2xl text-lg font-medium">
+            Ready when you are. Ask your first question below.
+          </p>
+        </section>
+
+        <section aria-label="Ask a question" className="pb-16">
+          <CounselorComposer />
+        </section>
+
+        <section
+          id="how-it-works"
+          aria-labelledby="how-heading"
+          className="scroll-mt-4 border-t border-line py-14"
+        >
+          <h2 id="how-heading" className="text-2xl font-bold tracking-tight sm:text-3xl">
+            How it works
+          </h2>
+          <ol className="mt-8 grid gap-4 md:grid-cols-3">
+            {STEPS.map((step, index) => (
+              <li key={step.title} className="rounded-2xl border border-line bg-panel p-6">
+                <span
+                  aria-hidden="true"
+                  className="inline-grid size-10 place-items-center rounded-md bg-lime font-mono font-bold text-background"
+                >
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <p className="mt-4 text-lg font-semibold">{step.title}</p>
+                <p className="mt-2 text-muted">{step.detail}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </main>
+
+      <footer id="about" className="scroll-mt-4 border-t border-line bg-panel">
+        <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+          <h2 className="flex items-center gap-3 text-lg font-bold">
+            <span aria-hidden="true" className="pixel-dpad" />
+            About Game Counselor
+          </h2>
+          <p className="mt-3 max-w-2xl text-muted">
+            Game Counselor is an early prototype of a gaming companion that helps players get
+            unstuck, understand mechanics, and improve their skills. Responses on this page are
+            sample text generated in your browser. AI-powered answers aren’t available yet.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </footer>
+    </>
   );
 }

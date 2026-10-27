@@ -1,26 +1,86 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #0e1120;
+  --foreground: #eef0f8;
+  --panel: #161a2e;
+  --panel-raised: #1f2442;
+  --line: #2e3559;
+  --muted: #aab1cc;
+  --grape: #b9a2ff;
+  --lime: #c8f25a;
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  --color-line: var(--line);
+  --color-muted: var(--muted);
+  --color-grape: var(--grape);
+  --color-lime: var(--lime);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--lime);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Row of small squares used as a retro divider. */
+.pixel-rule {
+  height: 6px;
+  background: repeating-linear-gradient(90deg, var(--lime) 0 6px, transparent 6px 12px);
+}
+
+/* Plus-shaped d-pad for the wordmark. */
+.pixel-dpad {
+  width: 16px;
+  height: 16px;
+  background:
+    linear-gradient(var(--lime), var(--lime)) center / 100% 6px no-repeat,
+    linear-gradient(var(--lime), var(--lime)) center / 6px 100% no-repeat;
+}
+
+/* Small square accents on opposite corners of a panel. */
+.pixel-corners {
+  position: relative;
+}
+
+.pixel-corners::before,
+.pixel-corners::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+}
+
+.pixel-corners::before {
+  top: -4px;
+  right: 28px;
+  background: var(--lime);
+  box-shadow: -12px 0 0 var(--grape);
+}
+
+.pixel-corners::after {
+  bottom: -4px;
+  left: 28px;
+  background: var(--grape);
 }
