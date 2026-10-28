@@ -5,51 +5,29 @@ import {
   HELP_MODES,
   SUGGESTED_QUESTIONS,
   createMockReply,
+  detectGame,
   getModeLabel,
   type ConversationMessage,
   type HelpMode,
-  type SuggestedQuestion,
 } from "./mock-counselor";
 
 type Conversation = {
-  game: string;
+  game: string | null;
   messages: ConversationMessage[];
 };
-
-type ComposerErrors = {
-  game: boolean;
-  question: boolean;
-};
-
-const NO_ERRORS: ComposerErrors = { game: false, question: false };
 
 const fieldClass =
   "w-full rounded-xl border bg-background px-4 py-3 text-base text-foreground placeholder:text-muted/80 transition-colors hover:border-grape/60 focus:border-lime";
 
-function getErrorMessage(errors: ComposerErrors): string | null {
-  if (errors.game && errors.question) {
-    return "Tell us which game you’re playing and what you’re stuck on, and we’ll take it from there.";
-  }
-  if (errors.game) {
-    return "Which game are you playing? Add a title so the counselor knows where you are.";
-  }
-  if (errors.question) {
-    return "What are you stuck on? Add a short question to get started.";
-  }
-  return null;
-}
-
 export default function CounselorComposer() {
-  const [game, setGame] = useState("");
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<HelpMode>("quick");
-  const [errors, setErrors] = useState<ComposerErrors>(NO_ERRORS);
+  const [questionError, setQuestionError] = useState(false);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [conversationCount, setConversationCount] = useState(0);
   const [followUp, setFollowUp] = useState("");
   const [followUpError, setFollowUpError] = useState(false);
 
-  const gameRef = useRef<HTMLInputElement>(null);
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const followUpRef = useRef<HTMLTextAreaElement>(null);
   const responseHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -60,29 +38,24 @@ export default function CounselorComposer() {
     }
   }, [conversationCount]);
 
-  const errorMessage = getErrorMessage(errors);
+  const selectedMode = HELP_MODES.find((option) => option.value === mode);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmedGame = game.trim();
-    const trimmedQuestion = question.trim();
-    const nextErrors = { game: !trimmedGame, question: !trimmedQuestion };
-    setErrors(nextErrors);
-
-    if (nextErrors.game) {
-      gameRef.current?.focus();
-      return;
-    }
-    if (nextErrors.question) {
+    const text = question.trim();
+    if (!text) {
+      setQuestionError(true);
       questionRef.current?.focus();
       return;
     }
 
+    const game = detectGame(text);
+    setQuestionError(false);
     setConversation({
-      game: trimmedGame,
+      game,
       messages: [
-        { id: 1, role: "player", text: trimmedQuestion },
-        { id: 2, ...createMockReply(trimmedGame, mode, false) },
+        { id: 1, role: "player", text },
+        { id: 2, ...createMockReply(game, mode, false) },
       ],
     });
     setConversationCount((count) => count + 1);
@@ -115,25 +88,18 @@ export default function CounselorComposer() {
   }
 
   function handleReset() {
-    setGame("");
     setQuestion("");
     setMode("quick");
-    setErrors(NO_ERRORS);
+    setQuestionError(false);
     setConversation(null);
     setFollowUp("");
     setFollowUpError(false);
-    gameRef.current?.focus();
+    questionRef.current?.focus();
   }
 
-  function applySuggestion(suggestion: SuggestedQuestion) {
-    if (suggestion.game) {
-      setGame(suggestion.game);
-    }
-    setQuestion(suggestion.question);
-    setErrors((current) => ({
-      game: current.game && !suggestion.game,
-      question: false,
-    }));
+  function applySuggestion(suggestion: string) {
+    setQuestion(suggestion);
+    setQuestionError(false);
     questionRef.current?.focus();
   }
 
@@ -143,64 +109,70 @@ export default function CounselorComposer() {
         <form
           onSubmit={handleSubmit}
           noValidate
-          aria-labelledby="composer-heading"
           className="pixel-corners rounded-2xl border border-line bg-panel p-5 sm:p-7"
         >
-          <h2 id="composer-heading" className="text-xl font-semibold sm:text-2xl">
-            What can we help you with?
-          </h2>
+          <label htmlFor="question" className="block text-xl font-semibold sm:text-2xl">
+            What are you stuck on?
+          </label>
+          <p id="question-hint" className="mt-1 text-muted">
+            Ask in your own words. Mention the game and what’s happening, like you would with a
+            friend.
+          </p>
+          <textarea
+            ref={questionRef}
+            id="question"
+            name="question"
+            rows={4}
+            placeholder="I’m playing Halo 3. How do I defeat the Scarab?"
+            value={question}
+            onChange={(event) => {
+              setQuestion(event.target.value);
+              if (questionError) setQuestionError(false);
+            }}
+            aria-invalid={questionError || undefined}
+            aria-describedby={questionError ? "question-hint question-error" : "question-hint"}
+            className={`${fieldClass} mt-4 min-h-32 resize-y border-2 text-lg leading-relaxed ${questionError ? "border-rose-300" : "border-line"}`}
+          />
 
-          <div className="mt-5 space-y-5">
-            <div>
-              <label htmlFor="game-title" className="block font-medium">
-                Game title
-              </label>
-              <input
-                ref={gameRef}
-                id="game-title"
-                name="game"
-                type="text"
-                autoComplete="off"
-                placeholder="Which game are you playing?"
-                value={game}
-                onChange={(event) => {
-                  setGame(event.target.value);
-                  if (errors.game) setErrors({ ...errors, game: false });
-                }}
-                aria-invalid={errors.game || undefined}
-                aria-describedby={errors.game ? "composer-error" : undefined}
-                className={`${fieldClass} mt-2 ${errors.game ? "border-rose-300" : "border-line"}`}
-              />
-            </div>
+          {questionError && (
+            <p
+              id="question-error"
+              role="alert"
+              className="mt-3 rounded-xl border border-rose-300/40 bg-rose-300/10 px-4 py-3 text-sm text-rose-100"
+            >
+              Type your question first. Mention the game and what you’re stuck on, and we’ll take
+              it from there.
+            </p>
+          )}
 
-            <div>
-              <label htmlFor="question" className="block font-medium">
-                Your question
-              </label>
-              <textarea
-                ref={questionRef}
-                id="question"
-                name="question"
-                rows={4}
-                placeholder="What are you stuck on?"
-                value={question}
-                onChange={(event) => {
-                  setQuestion(event.target.value);
-                  if (errors.question) setErrors({ ...errors, question: false });
-                }}
-                aria-invalid={errors.question || undefined}
-                aria-describedby={errors.question ? "composer-error" : undefined}
-                className={`${fieldClass} mt-2 resize-y ${errors.question ? "border-rose-300" : "border-line"}`}
-              />
-            </div>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <button
+              type="submit"
+              className="rounded-xl bg-lime px-7 py-3.5 text-lg font-semibold text-background transition-colors hover:bg-lime/85 active:translate-y-px"
+            >
+              Ask Game Counselor
+            </button>
+            {question && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="rounded-xl px-4 py-2.5 font-medium text-muted transition-colors hover:bg-panel-raised hover:text-foreground"
+              >
+                Clear
+              </button>
+            )}
+          </div>
 
+          <div className="mt-6 border-t border-line pt-4">
             <fieldset>
-              <legend className="font-medium">How should we help?</legend>
-              <div className="mt-2 grid gap-3 sm:grid-cols-3">
+              <legend className="text-sm font-medium text-muted">
+                Response style <span className="font-normal">(optional)</span>
+              </legend>
+              <div className="mt-2 flex flex-wrap gap-2">
                 {HELP_MODES.map((option) => (
                   <label
                     key={option.value}
-                    className="group flex cursor-pointer flex-col gap-1 rounded-xl border border-line bg-background p-4 transition-colors hover:border-grape/70 has-checked:border-lime has-checked:bg-lime/10 has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-lime"
+                    className="group flex cursor-pointer items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-sm font-medium text-muted transition-colors hover:border-grape/70 hover:text-foreground has-checked:border-lime has-checked:bg-lime/10 has-checked:text-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-lime"
                   >
                     <input
                       type="radio"
@@ -210,45 +182,22 @@ export default function CounselorComposer() {
                       onChange={() => setMode(option.value)}
                       className="sr-only"
                     />
-                    <span className="flex items-center gap-2 font-semibold">
-                      <span
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 rounded-[3px] border-2 border-muted group-has-checked:border-lime group-has-checked:bg-lime"
-                      />
-                      {option.label}
-                    </span>
-                    <span className="text-sm text-muted">{option.description}</span>
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 shrink-0 rounded-[2px] border-2 border-muted group-has-checked:border-lime group-has-checked:bg-lime"
+                    />
+                    {option.label}
+                    <span className="sr-only">: {option.description}</span>
                   </label>
                 ))}
               </div>
+              <p className="mt-2 text-sm text-muted">
+                <span className="text-foreground">{selectedMode?.label}:</span>{" "}
+                {selectedMode?.description}
+              </p>
             </fieldset>
           </div>
 
-          {errorMessage && (
-            <p
-              id="composer-error"
-              role="alert"
-              className="mt-5 rounded-xl border border-rose-300/40 bg-rose-300/10 px-4 py-3 text-sm text-rose-100"
-            >
-              {errorMessage}
-            </p>
-          )}
-
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <button
-              type="submit"
-              className="rounded-xl bg-lime px-6 py-3 font-semibold text-background transition-colors hover:bg-lime/85 active:translate-y-px"
-            >
-              Ask Game Counselor
-            </button>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="rounded-xl border border-line px-5 py-3 font-medium text-foreground transition-colors hover:border-grape/70 hover:bg-panel-raised"
-            >
-              Clear and start over
-            </button>
-          </div>
           <p className="mt-4 text-sm text-muted">
             This prototype uses sample responses written ahead of time. Nothing you type is sent
             anywhere.
@@ -271,7 +220,7 @@ export default function CounselorComposer() {
                   tabIndex={-1}
                   className="mt-1 break-words text-xl font-semibold sm:text-2xl"
                 >
-                  {conversation.game}
+                  {conversation.game ?? "Your question"}
                 </h2>
               </div>
               <button
@@ -335,7 +284,7 @@ export default function CounselorComposer() {
                 Ask a follow-up
               </label>
               <p id="follow-up-hint" className="mt-1 text-sm text-muted">
-                Replies use your selected help mode: {getModeLabel(mode)}.
+                Replies use your selected response style: {getModeLabel(mode)}.
               </p>
               <textarea
                 ref={followUpRef}
@@ -378,23 +327,20 @@ export default function CounselorComposer() {
           Not sure where to start?
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Try a sample question. The game titles are made up for this demo.
+          Tap a sample question to fill in the box. The game titles are made up for this demo.
         </p>
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
           {SUGGESTED_QUESTIONS.map((suggestion) => (
             <li key={suggestion.question}>
               <button
                 type="button"
-                onClick={() => applySuggestion(suggestion)}
+                onClick={() => applySuggestion(suggestion.question)}
                 className="flex h-full w-full flex-col items-start gap-2 rounded-xl border border-line bg-panel p-4 text-left transition-colors hover:border-grape/70 hover:bg-panel-raised"
               >
                 <span className="rounded-md bg-grape/15 px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider text-grape">
                   {suggestion.genre}
                 </span>
                 <span className="font-medium">{suggestion.question}</span>
-                <span className="text-sm text-muted">
-                  {suggestion.game ?? "Keeps your current game"}
-                </span>
               </button>
             </li>
           ))}

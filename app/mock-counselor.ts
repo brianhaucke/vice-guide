@@ -46,35 +46,30 @@ export type ConversationMessage = PlayerMessage | CounselorMessage;
 
 export type SuggestedQuestion = {
   genre: string;
-  /** Invented title; omit to keep whatever game the player already entered. */
-  game?: string;
   question: string;
 };
 
+// Game titles are invented so the samples never imply real game facts.
 export const SUGGESTED_QUESTIONS: SuggestedQuestion[] = [
   {
     genre: "RPG",
-    game: "Lanternfall Chronicles",
-    question: "I’m lost on my next quest. Where should I be heading?",
+    question: "I’m playing Lanternfall Chronicles. I’m lost on my next quest. Where should I be heading?",
   },
   {
     genre: "Action",
-    game: "Ironclad Rift",
-    question: "How do I beat this boss? I keep losing in the second phase.",
+    question: "I’m playing Ironclad Rift. How do I beat this boss? I keep losing in the second phase.",
   },
   {
     genre: "Build advice",
-    game: "Hollow Ember",
-    question: "What skills should I invest in first?",
+    question: "I’m playing Hollow Ember. What skills should I invest in first?",
   },
   {
     genre: "Strategy",
-    game: "Kingdoms of Brass",
-    question: "Why does my current strategy keep failing?",
+    question: "I’m playing Kingdoms of Brass. Why does my current strategy keep failing?",
   },
   {
     genre: "Puzzle",
-    question: "I can’t figure out how to solve this puzzle room.",
+    question: "I can’t figure out how to solve this puzzle room. Any tips for getting unstuck?",
   },
 ];
 
@@ -82,19 +77,32 @@ export function getModeLabel(mode: HelpMode): string {
   return HELP_MODES.find((option) => option.value === mode)?.label ?? "";
 }
 
+/**
+ * Best-effort guess at a game title from phrasing like "I'm playing Halo 3."
+ * Returns null when nothing title-like follows "playing".
+ */
+export function detectGame(question: string): string | null {
+  const match = question.match(/\b[Pp]laying\s+([A-Z0-9][^.,!?;:\n]*)/);
+  if (!match) return null;
+  const title = match[1].split(/\s+(?:and|but|on|with|because|where|when)\s+/)[0].trim();
+  return title && title.length <= 40 ? title : null;
+}
+
 export function createMockReply(
-  game: string,
+  game: string | null,
   mode: HelpMode,
   isFollowUp: boolean,
 ): Omit<CounselorMessage, "id"> {
+  const inGame = game ? ` in ${game}` : "";
+
   switch (mode) {
     case "quick":
       return {
         role: "counselor",
         mode,
         intro: isFollowUp
-          ? `Got it. Here’s a quick take on your follow-up about ${game}.`
-          : `Here’s the short version for ${game}.`,
+          ? "Got it. Here’s a quick take on your follow-up."
+          : `Here’s the short version${game ? ` for ${game}` : ""}.`,
         body: isFollowUp
           ? "Change one thing at a time so you can tell what actually helps. If nothing shifts after a few attempts, take a short break. Fresh eyes often spot what you missed."
           : "Retrace your last few steps before trying something new. Check your objective screen or map for the active goal, and look for anything you skipped: an unexplored path, an unread hint, or a character you haven’t talked to yet.",
@@ -105,7 +113,7 @@ export function createMockReply(
         mode,
         intro: isFollowUp
           ? "Let’s work through your follow-up step by step."
-          : `Let’s take ${game} one step at a time.`,
+          : `Let’s take this one step at a time${inGame}.`,
         list: {
           style: "steps",
           items: isFollowUp
@@ -130,7 +138,7 @@ export function createMockReply(
         mode,
         intro: isFollowUp
           ? "Let’s build on that with a few more ideas."
-          : `Here are a few ways to sharpen your approach in ${game}.`,
+          : `Here are a few ways to sharpen your approach${inGame}.`,
         list: {
           style: "tips",
           items: isFollowUp

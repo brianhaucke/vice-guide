@@ -3,15 +3,15 @@ import CounselorComposer from "./counselor-composer";
 const STEPS = [
   {
     title: "Tell Game Counselor which game you’re playing.",
-    detail: "Any genre works, from sprawling RPGs to tight puzzle games.",
+    detail: "Just mention it in your question. Any genre works, from sprawling RPGs to tight puzzle games.",
   },
   {
     title: "Describe what you’re stuck on.",
-    detail: "A quest, a boss, a build, or a mechanic that just isn’t clicking.",
+    detail: "A quest, a boss, a build, or a mechanic that just isn’t clicking, in your own words.",
   },
   {
     title: "Get clear guidance that helps you move forward.",
-    detail: "Pick a quick answer, a step-by-step walkthrough, or tips to level up your play.",
+    detail: "Quick answers by default, or switch to a step-by-step walkthrough or tips to level up your play.",
   },
 ];
 
@@ -53,7 +53,7 @@ export default function Home() {
       </header>
 
       <main id="top" className="mx-auto w-full max-w-6xl flex-1 scroll-mt-4 px-4 sm:px-6">
-        <section aria-labelledby="hero-heading" className="pt-12 pb-8 sm:pt-16 sm:pb-10">
+        <section aria-labelledby="hero-heading" className="pt-10 pb-6 sm:pt-14 sm:pb-8">
           <p className="font-mono text-sm uppercase tracking-widest text-lime">
             Your friendly gaming companion
           </p>
@@ -69,7 +69,7 @@ export default function Home() {
             Game Counselor helps you through the difficult moments so you can get back to playing.
           </p>
           <p className="mt-4 max-w-2xl text-lg font-medium">
-            Ready when you are. Ask your first question below.
+            Ready when you are. Just ask below.
           </p>
         </section>
 
