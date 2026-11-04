@@ -11,7 +11,7 @@ const STEPS = [
   },
   {
     title: "Get clear guidance that helps you move forward.",
-    detail: "Quick answers by default, or switch to a step-by-step walkthrough or tips to level up your play.",
+    detail: "Direct answers by default, or switch to a step-by-step walkthrough or tips to level up your play.",
   },
 ];
 
@@ -110,8 +110,8 @@ export default function Home() {
           </h2>
           <p className="mt-3 max-w-2xl text-muted">
             Game Counselor is an early prototype of a gaming companion that helps players get
-            unstuck, understand mechanics, and improve their skills. Responses on this page are
-            sample text generated in your browser. AI-powered answers aren’t available yet.
+            unstuck, understand mechanics, and improve their skills. Answers come from a free AI
+            model, aren’t verified, and may be logged by the model provider.
           </p>
         </div>
       </footer>
