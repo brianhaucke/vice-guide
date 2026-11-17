@@ -110,8 +110,8 @@ export default function Home() {
           </h2>
           <p className="mt-3 max-w-2xl text-muted">
             Game Counselor is an early prototype of a gaming companion that helps players get
-            unstuck, understand mechanics, and improve their skills. Answers come from a free AI
-            model, aren’t verified, and may be logged by the model provider.
+            unstuck, understand mechanics, and improve their skills. Answers come from an AI
+            model, aren’t verified, and may be retained by the model provider.
           </p>
         </div>
       </footer>

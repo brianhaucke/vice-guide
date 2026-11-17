@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   HELP_MODES,
   MAX_ANSWER_CHARS,
@@ -9,13 +9,23 @@ import {
   MAX_TOTAL_CHARS,
   detectGame,
   getModeLabel,
+  isSafeUrl,
+  stripCitationMarkers,
   type AskResponse,
   type ChatMessage,
   type HelpMode,
+  type Source,
 } from "@/lib/counselor/shared";
 
 type PlayerMessage = { id: number; role: "player"; text: string };
-type CounselorMessage = { id: number; role: "counselor"; mode: HelpMode; text: string };
+type CounselorMessage = {
+  id: number;
+  role: "counselor";
+  mode: HelpMode;
+  text: string;
+  sources: Source[];
+};
+type Answer = { text: string; sources: Source[] };
 type ConversationMessage = PlayerMessage | CounselorMessage;
 
 type Conversation = {
@@ -40,7 +50,13 @@ function toHistory(messages: ConversationMessage[], nextQuestion: string): ChatM
     ...messages.map((message) =>
       message.role === "player"
         ? { role: "user" as const, content: message.text }
-        : { role: "assistant" as const, content: message.text.slice(0, MAX_ANSWER_CHARS) },
+        : {
+            role: "assistant" as const,
+            content: stripCitationMarkers(message.text, message.sources.length).slice(
+              0,
+              MAX_ANSWER_CHARS,
+            ),
+          },
     ),
     { role: "user" as const, content: nextQuestion },
   ].slice(-MAX_HISTORY_MESSAGES);
@@ -91,33 +107,115 @@ function parseAnswer(text: string): Block[] {
   return blocks;
 }
 
-function AnswerText({ text }: { text: string }) {
+function hostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function SourceLink({ source, className, children, label }: {
+  source: Source;
+  className: string;
+  children: ReactNode;
+  label?: string;
+}) {
   return (
-    <div className="mt-3 space-y-3">
-      {parseAnswer(text).map((block, index) =>
-        block.type === "paragraph" ? (
-          <p key={index} className="break-words">
-            {block.text}
-          </p>
-        ) : block.type === "steps" ? (
-          <ol
-            key={index}
-            start={block.start}
-            className="list-decimal space-y-2 pl-6 marker:font-mono marker:text-lime"
-          >
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{item}</li>
+    <a
+      href={source.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      aria-label={label}
+      className={className}
+    >
+      {children}
+    </a>
+  );
+}
+
+// Turns "[n]" markers that point at a known source into citation links; any
+// other bracketed number stays as plain text.
+function InlineText({ text, sources }: { text: string; sources: Source[] }) {
+  if (!sources.length) return <>{text}</>;
+  return (
+    <>
+      {text.split(/(\[\d{1,2}\])/).map((piece, index) => {
+        const number = piece.match(/^\[(\d{1,2})\]$/)?.[1];
+        const source = number ? sources[Number(number) - 1] : undefined;
+        if (!source) return piece;
+        return (
+          <sup key={index} className="ml-0.5">
+            <SourceLink
+              source={source}
+              label={`Source ${number}: ${source.title} (opens in a new tab)`}
+              className="rounded px-0.5 font-mono text-xs font-semibold text-lime underline-offset-2 hover:underline"
+            >
+              [{number}]
+            </SourceLink>
+          </sup>
+        );
+      })}
+    </>
+  );
+}
+
+function AnswerText({ text, sources }: Answer) {
+  return (
+    <>
+      <div className="mt-3 space-y-3">
+        {parseAnswer(text).map((block, index) =>
+          block.type === "paragraph" ? (
+            <p key={index} className="break-words">
+              <InlineText text={block.text} sources={sources} />
+            </p>
+          ) : block.type === "steps" ? (
+            <ol
+              key={index}
+              start={block.start}
+              className="list-decimal space-y-2 pl-6 marker:font-mono marker:text-lime"
+            >
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  <InlineText text={item} sources={sources} />
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <ul key={index} className="list-[square] space-y-2 pl-6 marker:text-lime">
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  <InlineText text={item} sources={sources} />
+                </li>
+              ))}
+            </ul>
+          ),
+        )}
+      </div>
+      {sources.length > 0 && (
+        <div className="mt-4 border-t border-line pt-3">
+          <p className="text-sm font-medium text-muted">Sources</p>
+          <ol className="mt-2 space-y-1.5 text-sm">
+            {sources.map((source, index) => (
+              <li key={source.url} className="flex gap-2">
+                <span className="font-mono text-lime">[{index + 1}]</span>
+                <span className="min-w-0 break-words">
+                  <SourceLink
+                    source={source}
+                    label={`${source.title} (opens in a new tab)`}
+                    className="text-foreground/90 underline decoration-line underline-offset-2 transition-colors hover:text-lime"
+                  >
+                    {source.title}
+                  </SourceLink>
+                  <span className="text-muted"> · {hostname(source.url)}</span>
+                </span>
+              </li>
             ))}
           </ol>
-        ) : (
-          <ul key={index} className="list-[square] space-y-2 pl-6 marker:text-lime">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{item}</li>
-            ))}
-          </ul>
-        ),
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -161,7 +259,7 @@ export default function CounselorComposer() {
     target: RequestTarget,
     nextMode: HelpMode,
     messages: ChatMessage[],
-  ): Promise<string | null> {
+  ): Promise<Answer | null> {
     const controller = new AbortController();
     abortRef.current = controller;
     setPending(target);
@@ -175,7 +273,10 @@ export default function CounselorComposer() {
         signal: controller.signal,
       });
       const data = (await response.json()) as AskResponse;
-      if (data.ok) return data.answer;
+      if (data.ok) {
+        const sources = (data.sources ?? []).filter((source) => isSafeUrl(source.url));
+        return { text: data.answer, sources };
+      }
 
       setRequestError({ target, message: data.error.message });
       if (data.error.code === "rate_limited") {
@@ -213,7 +314,7 @@ export default function CounselorComposer() {
       game: detectGame(text),
       messages: [
         { id: 1, role: "player", text },
-        { id: 2, role: "counselor", mode: askedMode, text: answer },
+        { id: 2, role: "counselor", mode: askedMode, ...answer },
       ],
     });
     setConversationCount((count) => count + 1);
@@ -243,7 +344,7 @@ export default function CounselorComposer() {
       messages: [
         ...conversation.messages,
         { id: nextId, role: "player", text },
-        { id: nextId + 1, role: "counselor", mode: askedMode, text: answer },
+        { id: nextId + 1, role: "counselor", mode: askedMode, ...answer },
       ],
     });
     setFollowUp("");
@@ -365,8 +466,8 @@ export default function CounselorComposer() {
         </p>
 
         <p className="mt-5 text-sm text-muted">
-          Questions are sent to a free AI model (NVIDIA Nemotron via OpenRouter) and may be
-          logged by the provider. Answers aren’t verified. Don’t include personal info.
+          Questions are sent to an AI model (OpenAI GPT-5.5) and may be retained by the
+          provider. Answers aren’t verified. Don’t include personal info.
         </p>
       </form>
 
@@ -423,7 +524,7 @@ export default function CounselorComposer() {
                         {getModeLabel(message.mode)}
                       </span>
                     </div>
-                    <AnswerText text={message.text} />
+                    <AnswerText text={message.text} sources={message.sources} />
                   </li>
                 ),
               )}
@@ -485,7 +586,8 @@ export default function CounselorComposer() {
           </form>
 
           <p className="mt-5 text-sm text-muted">
-            AI answers can be wrong and aren’t checked against sources.
+            AI answers can be wrong. When sources are listed, check them before relying on the
+            answer.
           </p>
         </section>
       )}

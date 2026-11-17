@@ -69,6 +69,28 @@ export type AskErrorCode =
   | "timeout"
   | "upstream_error";
 
+export const MAX_SOURCES = 8;
+
+// `answer` refers to sources with inline "[n]" markers, where n is the 1-based
+// position in `sources`.
+export type Source = { title: string; url: string };
+
+export function isSafeUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function stripCitationMarkers(text: string, sourceCount: number): string {
+  if (!sourceCount) return text;
+  return text
+    .replace(/ ?\[(\d{1,2})\]/g, (marker, n) => (Number(n) >= 1 && Number(n) <= sourceCount ? "" : marker))
+    .trim();
+}
+
 export type AskResponse =
-  | { ok: true; answer: string; mode: HelpMode }
+  | { ok: true; answer: string; mode: HelpMode; sources: Source[] }
   | { ok: false; error: { code: AskErrorCode; message: string; retryAfterSeconds?: number } };

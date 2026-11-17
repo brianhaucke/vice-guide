@@ -1,5 +1,5 @@
-import { generateAnswer, type ProviderFailure } from "@/lib/counselor/openrouter";
-import { MAX_TOKENS_BY_MODE, buildMessages } from "@/lib/counselor/prompts";
+import { generateAnswer, type ProviderFailure } from "@/lib/counselor/openai";
+import { MAX_TOKENS_BY_MODE, buildInstructions } from "@/lib/counselor/prompts";
 import {
   MAX_ANSWER_CHARS,
   MAX_HISTORY_MESSAGES,
@@ -14,8 +14,7 @@ import {
 
 // Development-only safeguard. These counters live in server memory: they reset
 // whenever the server restarts (including dev reloads) and aren't shared across
-// instances. OpenRouter's account-wide free cap (20/min, 50/day) still applies
-// on top and is the limit that actually holds.
+// instances. Set a spending limit in the OpenAI dashboard as the hard cap.
 const PER_IP_PER_MINUTE = 6;
 const APP_PER_DAY = 45;
 const recentByIp = new Map<string, number[]>();
@@ -152,13 +151,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = await generateAnswer(buildMessages(parsed.mode, parsed.messages), {
-    maxTokens: MAX_TOKENS_BY_MODE[parsed.mode],
+  const result = await generateAnswer(buildInstructions(parsed.mode), parsed.messages, {
+    maxOutputTokens: MAX_TOKENS_BY_MODE[parsed.mode],
     signal: request.signal,
   });
 
   if (result.ok) {
-    return reply({ ok: true, answer: result.text, mode: parsed.mode });
+    return reply({ ok: true, answer: result.text, mode: parsed.mode, sources: result.sources });
   }
 
   const failure = FAILURES[result.kind];
