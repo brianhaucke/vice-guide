@@ -6,7 +6,7 @@ import OpenAI, {
   APIUserAbortError,
 } from "openai";
 
-import { extractAnswer } from "./citations";
+import { extractAnswer, type WebSearchCallRecord } from "./citations";
 import type { ChatMessage, Source } from "./shared";
 
 // One fixed model, OpenAI's built-in web search as the only tool, no fallback
@@ -31,6 +31,7 @@ export type ProviderResult =
 
 type LogMeta = {
   model?: string;
+  responseMaxToolCalls?: number | null;
   status?: number | string;
   errorCode?: string | null;
   incompleteReason?: string | null;
@@ -42,13 +43,16 @@ type LogMeta = {
   searchCalls?: number;
   openPageCalls?: number;
   findInPageCalls?: number;
+  completedToolCalls?: number;
+  searchQueries?: number;
+  webSearchCalls?: WebSearchCallRecord[];
   sourceCount?: number;
   failure?: ProviderFailure;
 };
 
 // Metadata only. Never pass prompts, answers, headers, or provider bodies here.
 function logRequest(meta: LogMeta) {
-  const line = JSON.stringify({ ...meta, model: meta.model ?? MODEL_ID });
+  const line = JSON.stringify({ ...meta, model: meta.model ?? MODEL_ID, maxToolCalls: MAX_TOOL_CALLS });
   if (meta.failure) console.warn(`[counselor] ${line}`);
   else console.info(`[counselor] ${line}`);
 }
@@ -147,6 +151,10 @@ export async function generateAnswer(
     searchCalls: toolCalls.search,
     openPageCalls: toolCalls.openPage,
     findInPageCalls: toolCalls.findInPage,
+    completedToolCalls: toolCalls.completed,
+    searchQueries: toolCalls.queries,
+    webSearchCalls: toolCalls.calls,
+    responseMaxToolCalls: response.max_tool_calls,
     sourceCount: sources.length,
     failure,
   });

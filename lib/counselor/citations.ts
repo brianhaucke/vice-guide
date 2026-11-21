@@ -15,11 +15,24 @@ export type Citation = {
   title: string;
 };
 
+// One record per web_search_call output item. Metadata only: never add query
+// text, URLs, or source titles here.
+export type WebSearchCallRecord = {
+  action: string;
+  status: string;
+};
+
 export type ToolCallCounts = {
+  // Every web_search_call item in the output, whatever its status.
   total: number;
   search: number;
   openPage: number;
   findInPage: number;
+  // Items whose status is "completed".
+  completed: number;
+  // Sum of action.queries.length across search actions.
+  queries: number;
+  calls: WebSearchCallRecord[];
 };
 
 export type ExtractedAnswer = {
@@ -78,7 +91,15 @@ export function extractAnswer(response: OpenAI.Responses.Response): ExtractedAns
   const sources: Source[] = [];
   const numberByUrl = new Map<string, number>();
   const citations: Citation[] = [];
-  const toolCalls: ToolCallCounts = { total: 0, search: 0, openPage: 0, findInPage: 0 };
+  const toolCalls: ToolCallCounts = {
+    total: 0,
+    search: 0,
+    openPage: 0,
+    findInPage: 0,
+    completed: 0,
+    queries: 0,
+    calls: [],
+  };
 
   const register = (rawUrl: string, title: string | undefined): number | undefined => {
     if (!isSafeUrl(rawUrl)) return undefined;
@@ -98,6 +119,9 @@ export function extractAnswer(response: OpenAI.Responses.Response): ExtractedAns
       if (item.action?.type === "search") toolCalls.search += 1;
       else if (item.action?.type === "open_page") toolCalls.openPage += 1;
       else if (item.action?.type === "find_in_page") toolCalls.findInPage += 1;
+      if (item.status === "completed") toolCalls.completed += 1;
+      if (item.action?.type === "search") toolCalls.queries += item.action.queries?.length ?? 0;
+      toolCalls.calls.push({ action: item.action?.type ?? "unknown", status: item.status ?? "unknown" });
       continue;
     }
     if (item.type !== "message") continue;
