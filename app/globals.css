@@ -1,14 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0e1120;
-  --foreground: #eef0f8;
-  --panel: #161a2e;
-  --panel-raised: #1f2442;
-  --line: #2e3559;
-  --muted: #aab1cc;
-  --grape: #b9a2ff;
-  --lime: #c8f25a;
+  --background: #11131b;
+  --foreground: #f1eff7;
+  --panel: #171a25;
+  --panel-raised: #202433;
+  --line: #2b3042;
+  --muted: #a3a8bd;
+  --pink: #ff5d8f;
+  --cyan: #43d9e8;
+  --sunset: #ff9b54;
+  --violet: #b7a2ff;
   color-scheme: dark;
 }
 
@@ -19,20 +21,23 @@
   --color-panel-raised: var(--panel-raised);
   --color-line: var(--line);
   --color-muted: var(--muted);
-  --color-grape: var(--grape);
-  --color-lime: var(--lime);
+  --color-pink: var(--pink);
+  --color-cyan: var(--cyan);
+  --color-sunset: var(--sunset);
+  --color-violet: var(--violet);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-anton);
 }
 
 @layer base {
   body {
-    background: var(--background);
+    background-color: var(--background);
     color: var(--foreground);
   }
 
   :focus-visible {
-    outline: 2px solid var(--lime);
+    outline: 2px solid var(--cyan);
     outline-offset: 3px;
   }
 
@@ -43,44 +48,53 @@
   }
 }
 
-/* Row of small squares used as a retro divider. */
-.pixel-rule {
-  height: 6px;
-  background: repeating-linear-gradient(90deg, var(--lime) 0 6px, transparent 6px 12px);
-}
-
-/* Plus-shaped d-pad for the wordmark. */
-.pixel-dpad {
-  width: 16px;
-  height: 16px;
+/* Night-sky glow: pink and violet overhead, a low sunset haze, and film grain. */
+.vice-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
-    linear-gradient(var(--lime), var(--lime)) center / 100% 6px no-repeat,
-    linear-gradient(var(--lime), var(--lime)) center / 6px 100% no-repeat;
+    radial-gradient(60rem 32rem at 12% -8%, rgb(255 93 143 / 0.16), transparent 65%),
+    radial-gradient(48rem 30rem at 95% 5%, rgb(183 162 255 / 0.12), transparent 60%),
+    radial-gradient(70rem 24rem at 50% 115%, rgb(255 155 84 / 0.12), transparent 70%),
+    radial-gradient(40rem 26rem at 100% 85%, rgb(67 217 232 / 0.08), transparent 65%),
+    var(--background);
 }
 
-/* Small square accents on opposite corners of a panel. */
-.pixel-corners {
+.vice-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Sunset gradient used for the wordmark and primary actions. */
+.vice-gradient-text {
+  background: linear-gradient(100deg, var(--pink) 10%, var(--sunset) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.vice-gradient {
+  background: linear-gradient(100deg, var(--pink), var(--sunset));
+}
+
+/* Thin neon line along the top edge of a panel. */
+.neon-edge {
   position: relative;
 }
 
-.pixel-corners::before,
-.pixel-corners::after {
+.neon-edge::before {
   content: "";
   position: absolute;
-  width: 8px;
-  height: 8px;
+  inset: -1px -1px auto;
+  height: 2px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--pink) 25%, var(--cyan) 75%, transparent);
+  opacity: 0.8;
   pointer-events: none;
-}
-
-.pixel-corners::before {
-  top: -4px;
-  right: 28px;
-  background: var(--lime);
-  box-shadow: -12px 0 0 var(--grape);
-}
-
-.pixel-corners::after {
-  bottom: -4px;
-  left: 28px;
-  background: var(--grape);
 }

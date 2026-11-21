@@ -2,13 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  HELP_MODES,
   MAX_ANSWER_CHARS,
   MAX_HISTORY_MESSAGES,
   MAX_QUESTION_CHARS,
   MAX_TOTAL_CHARS,
-  detectGame,
-  getModeLabel,
   isSafeUrl,
   stripCitationMarkers,
   type AskResponse,
@@ -17,19 +14,15 @@ import {
   type Source,
 } from "@/lib/counselor/shared";
 
+// Vice Guide always answers in the Direct Answer style.
+const MODE: HelpMode = "quick";
+
 type PlayerMessage = { id: number; role: "player"; text: string };
-type CounselorMessage = {
-  id: number;
-  role: "counselor";
-  mode: HelpMode;
-  text: string;
-  sources: Source[];
-};
+type CounselorMessage = { id: number; role: "counselor"; text: string; sources: Source[] };
 type Answer = { text: string; sources: Source[] };
 type ConversationMessage = PlayerMessage | CounselorMessage;
 
 type Conversation = {
-  game: string | null;
   messages: ConversationMessage[];
 };
 
@@ -41,9 +34,12 @@ type Block =
   | { type: "tips"; items: string[] };
 
 const fieldClass =
-  "w-full rounded-xl border bg-background px-4 py-3 text-base text-foreground placeholder:text-muted/80 transition-colors hover:border-grape/60 focus:border-lime";
+  "w-full rounded-xl border bg-background/80 px-4 py-3 text-base text-foreground placeholder:text-muted/70 transition-colors hover:border-violet/50 focus:border-cyan";
 
-const NETWORK_ERROR = "Couldn’t reach Game Counselor. Check your connection and try again.";
+const alertClass =
+  "rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm text-red-100";
+
+const NETWORK_ERROR = "Couldn’t reach Vice Guide. Check your connection and try again.";
 
 function toHistory(messages: ConversationMessage[], nextQuestion: string): ChatMessage[] {
   const history: ChatMessage[] = [
@@ -150,7 +146,7 @@ function InlineText({ text, sources }: { text: string; sources: Source[] }) {
             <SourceLink
               source={source}
               label={`Source ${number}: ${source.title} (opens in a new tab)`}
-              className="rounded px-0.5 font-mono text-xs font-semibold text-lime underline-offset-2 hover:underline"
+              className="rounded px-0.5 font-mono text-xs font-semibold text-cyan underline-offset-2 hover:underline"
             >
               [{number}]
             </SourceLink>
@@ -174,7 +170,7 @@ function AnswerText({ text, sources }: Answer) {
             <ol
               key={index}
               start={block.start}
-              className="list-decimal space-y-2 pl-6 marker:font-mono marker:text-lime"
+              className="list-decimal space-y-2 pl-6 marker:font-mono marker:text-pink"
             >
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex}>
@@ -183,7 +179,7 @@ function AnswerText({ text, sources }: Answer) {
               ))}
             </ol>
           ) : (
-            <ul key={index} className="list-[square] space-y-2 pl-6 marker:text-lime">
+            <ul key={index} className="list-[square] space-y-2 pl-6 marker:text-pink">
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex}>
                   <InlineText text={item} sources={sources} />
@@ -199,12 +195,12 @@ function AnswerText({ text, sources }: Answer) {
           <ol className="mt-2 space-y-1.5 text-sm">
             {sources.map((source, index) => (
               <li key={source.url} className="flex gap-2">
-                <span className="font-mono text-lime">[{index + 1}]</span>
+                <span className="font-mono text-cyan">[{index + 1}]</span>
                 <span className="min-w-0 break-words">
                   <SourceLink
                     source={source}
                     label={`${source.title} (opens in a new tab)`}
-                    className="text-foreground/90 underline decoration-line underline-offset-2 transition-colors hover:text-lime"
+                    className="text-foreground/90 underline decoration-line underline-offset-2 transition-colors hover:text-cyan"
                   >
                     {source.title}
                   </SourceLink>
@@ -221,7 +217,6 @@ function AnswerText({ text, sources }: Answer) {
 
 export default function CounselorComposer() {
   const [question, setQuestion] = useState("");
-  const [mode, setMode] = useState<HelpMode>("quick");
   const [questionError, setQuestionError] = useState(false);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [conversationCount, setConversationCount] = useState(0);
@@ -255,11 +250,7 @@ export default function CounselorComposer() {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  async function ask(
-    target: RequestTarget,
-    nextMode: HelpMode,
-    messages: ChatMessage[],
-  ): Promise<Answer | null> {
+  async function ask(target: RequestTarget, messages: ChatMessage[]): Promise<Answer | null> {
     const controller = new AbortController();
     abortRef.current = controller;
     setPending(target);
@@ -269,7 +260,7 @@ export default function CounselorComposer() {
       const response = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: nextMode, messages }),
+        body: JSON.stringify({ mode: MODE, messages }),
         signal: controller.signal,
       });
       const data = (await response.json()) as AskResponse;
@@ -306,15 +297,13 @@ export default function CounselorComposer() {
     }
     setQuestionError(false);
 
-    const askedMode = mode;
-    const answer = await ask("question", askedMode, [{ role: "user", content: text }]);
+    const answer = await ask("question", [{ role: "user", content: text }]);
     if (answer === null) return;
 
     setConversation({
-      game: detectGame(text),
       messages: [
         { id: 1, role: "player", text },
-        { id: 2, role: "counselor", mode: askedMode, ...answer },
+        { id: 2, role: "counselor", ...answer },
       ],
     });
     setConversationCount((count) => count + 1);
@@ -334,8 +323,7 @@ export default function CounselorComposer() {
     }
     setFollowUpError(false);
 
-    const askedMode = mode;
-    const answer = await ask("followUp", askedMode, toHistory(conversation.messages, text));
+    const answer = await ask("followUp", toHistory(conversation.messages, text));
     if (answer === null) return;
 
     const nextId = conversation.messages.length + 1;
@@ -344,7 +332,7 @@ export default function CounselorComposer() {
       messages: [
         ...conversation.messages,
         { id: nextId, role: "player", text },
-        { id: nextId + 1, role: "counselor", mode: askedMode, ...answer },
+        { id: nextId + 1, role: "counselor", ...answer },
       ],
     });
     setFollowUp("");
@@ -356,7 +344,6 @@ export default function CounselorComposer() {
     setPending(null);
     setRequestError(null);
     setQuestion("");
-    setMode("quick");
     setQuestionError(false);
     setConversation(null);
     setFollowUp("");
@@ -371,28 +358,30 @@ export default function CounselorComposer() {
   }
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <form
         onSubmit={handleSubmit}
         noValidate
         aria-busy={pending === "question" || undefined}
-        className="pixel-corners rounded-2xl border border-line bg-panel p-5 sm:p-7"
+        className="neon-edge rounded-2xl border border-line bg-panel/85 p-5 shadow-2xl shadow-black/40 backdrop-blur sm:p-7"
       >
-        <label htmlFor="question" className="block text-xl font-semibold sm:text-2xl">
-          What are you stuck on?
+        <label
+          htmlFor="question"
+          className="block font-display text-3xl uppercase tracking-wide sm:text-4xl"
+        >
+          What’s the trouble?
         </label>
-        <p id="question-hint" className="mt-1 text-muted">
-          Ask in your own words. Mention the game and what’s happening, like you would with a
-          friend.
+        <p id="question-hint" className="mt-1.5 text-muted">
+          Missions, secrets, vehicles, and everything in between.
         </p>
         <textarea
           ref={questionRef}
           id="question"
           name="question"
-          rows={4}
+          rows={3}
           maxLength={MAX_QUESTION_CHARS}
           readOnly={pending === "question"}
-          placeholder="I’m playing Halo 3. How do I defeat the Scarab?"
+          placeholder="Ask Viggy anything about Story Mode…"
           value={question}
           onChange={(event) => {
             setQuestion(event.target.value);
@@ -400,72 +389,67 @@ export default function CounselorComposer() {
           }}
           aria-invalid={questionError || undefined}
           aria-describedby={questionError ? "question-hint question-error" : "question-hint"}
-          className={`${fieldClass} mt-4 min-h-32 resize-y border-2 text-lg leading-relaxed ${questionError ? "border-rose-300" : "border-line"}`}
+          className={`${fieldClass} mt-5 min-h-28 resize-y border-2 text-lg leading-relaxed ${questionError ? "border-red-400" : "border-line"}`}
         />
 
         {questionError && (
-          <p
-            id="question-error"
-            role="alert"
-            className="mt-3 rounded-xl border border-rose-300/40 bg-rose-300/10 px-4 py-3 text-sm text-rose-100"
-          >
-            Type your question first. Mention the game and what you’re stuck on, and we’ll take
+          <p id="question-error" role="alert" className={`${alertClass} mt-3`}>
+            Type your question first. Tell Viggy the mission or what’s happening, and we’ll take
             it from there.
           </p>
         )}
 
         {requestError?.target === "question" && (
-          <p
-            role="alert"
-            className="mt-3 rounded-xl border border-rose-300/40 bg-rose-300/10 px-4 py-3 text-sm text-rose-100"
-          >
+          <p role="alert" className={`${alertClass} mt-3`}>
             {requestError.message}
           </p>
         )}
 
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="mt-4 flex items-center gap-3">
+          <button
+            type="button"
+            disabled
+            aria-label="Voice input (coming soon)"
+            title="Voice input is coming soon"
+            className="grid size-12 shrink-0 cursor-not-allowed place-items-center rounded-xl border border-line text-muted/70"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-5"
+            >
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </button>
+          {question && (
             <button
-              type="submit"
-              disabled={busy}
-              className="rounded-xl bg-lime px-7 py-3.5 text-lg font-semibold text-background transition-colors hover:bg-lime/85 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-lime"
+              type="button"
+              onClick={handleReset}
+              className="rounded-xl px-3 py-2.5 font-medium text-muted transition-colors hover:bg-panel-raised hover:text-foreground"
             >
-              {buttonLabel("question", "Ask Game Counselor")}
+              Clear
             </button>
-            {question && (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="rounded-xl px-4 py-2.5 font-medium text-muted transition-colors hover:bg-panel-raised hover:text-foreground"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 text-sm text-muted">
-            <label htmlFor="help-mode">Response style:</label>
-            <select
-              id="help-mode"
-              name="help-mode"
-              value={mode}
-              onChange={(event) => setMode(event.target.value as HelpMode)}
-              className="cursor-pointer rounded-lg border border-line bg-background px-2 py-1.5 text-sm text-foreground transition-colors hover:border-grape/60 focus:border-lime"
-            >
-              {HELP_MODES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="vice-gradient ml-auto h-12 flex-1 rounded-xl px-7 text-lg font-semibold text-background shadow-lg shadow-pink/20 transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 sm:flex-none"
+          >
+            {buttonLabel("question", "Ask Viggy")}
+          </button>
         </div>
 
-        <p role="status" className={pending === "question" ? "mt-4 text-sm text-lime" : "sr-only"}>
-          {pending === "question" ? "Game Counselor is thinking…" : ""}
+        <p role="status" className={pending === "question" ? "mt-4 text-sm text-cyan" : "sr-only"}>
+          {pending === "question" ? "Viggy is thinking…" : ""}
         </p>
 
-        <p className="mt-5 text-sm text-muted">
+        <p className="mt-5 text-xs leading-relaxed text-muted sm:text-sm">
           Questions are sent to an AI model (OpenAI GPT-5.5) and may be retained by the
           provider. Answers aren’t verified. Don’t include personal info.
         </p>
@@ -474,26 +458,26 @@ export default function CounselorComposer() {
       {conversation && (
         <section
           aria-labelledby="response-heading"
-          className="mt-6 rounded-2xl border border-line bg-panel p-5 sm:p-7"
+          className="mt-6 rounded-2xl border border-line bg-panel/85 p-5 backdrop-blur sm:p-7"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="font-mono text-sm uppercase tracking-wider text-grape">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-violet">
                 Conversation
               </p>
               <h2
                 id="response-heading"
                 ref={responseHeadingRef}
                 tabIndex={-1}
-                className="mt-1 break-words text-xl font-semibold sm:text-2xl"
+                className="mt-1 font-display text-2xl uppercase tracking-wide sm:text-3xl"
               >
-                {conversation.game ?? "Your question"}
+                Viggy’s take
               </h2>
             </div>
             <button
               type="button"
               onClick={handleReset}
-              className="rounded-xl border border-line px-4 py-2 text-sm font-medium transition-colors hover:border-grape/70 hover:bg-panel-raised"
+              className="rounded-xl border border-line px-4 py-2 text-sm font-medium transition-colors hover:border-violet/60 hover:bg-panel-raised"
             >
               Start a new question
             </button>
@@ -513,15 +497,12 @@ export default function CounselorComposer() {
                 ) : (
                   <li
                     key={message.id}
-                    className="rounded-xl border border-line bg-background px-4 py-4 sm:px-5"
+                    className="rounded-xl border border-line border-l-2 border-l-pink/70 bg-background/80 px-4 py-4 sm:px-5"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">Game Counselor</p>
-                      <span className="rounded-md border border-lime/50 px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider text-lime">
+                      <p className="font-semibold">Viggy</p>
+                      <span className="rounded-md border border-cyan/40 px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider text-cyan">
                         AI answer · not verified
-                      </span>
-                      <span className="rounded-md bg-grape/15 px-2 py-0.5 text-xs font-medium text-grape">
-                        {getModeLabel(message.mode)}
                       </span>
                     </div>
                     <AnswerText text={message.text} sources={message.sources} />
@@ -541,7 +522,7 @@ export default function CounselorComposer() {
               Ask a follow-up
             </label>
             <p id="follow-up-hint" className="mt-1 text-sm text-muted">
-              Replies use your selected response style: {getModeLabel(mode)}.
+              Viggy remembers what you’ve asked so far in this conversation.
             </p>
             <textarea
               ref={followUpRef}
@@ -558,30 +539,30 @@ export default function CounselorComposer() {
               }}
               aria-invalid={followUpError || undefined}
               aria-describedby={followUpError ? "follow-up-hint follow-up-error" : "follow-up-hint"}
-              className={`${fieldClass} mt-2 resize-y ${followUpError ? "border-rose-300" : "border-line"}`}
+              className={`${fieldClass} mt-2 resize-y ${followUpError ? "border-red-400" : "border-line"}`}
             />
             {followUpError && (
-              <p id="follow-up-error" role="alert" className="mt-2 text-sm text-rose-200">
+              <p id="follow-up-error" role="alert" className="mt-2 text-sm text-red-200">
                 Type a follow-up question first, then send it.
               </p>
             )}
             {requestError?.target === "followUp" && (
-              <p role="alert" className="mt-2 text-sm text-rose-200">
+              <p role="alert" className="mt-2 text-sm text-red-200">
                 {requestError.message}
               </p>
             )}
             <button
               type="submit"
               disabled={busy}
-              className="mt-3 rounded-xl bg-grape px-5 py-2.5 font-semibold text-background transition-colors hover:bg-grape/85 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-grape"
+              className="mt-3 rounded-xl bg-cyan px-5 py-2.5 font-semibold text-background transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100"
             >
               {buttonLabel("followUp", "Send follow-up")}
             </button>
             <p
               role="status"
-              className={pending === "followUp" ? "mt-3 text-sm text-lime" : "sr-only"}
+              className={pending === "followUp" ? "mt-3 text-sm text-cyan" : "sr-only"}
             >
-              {pending === "followUp" ? "Game Counselor is thinking…" : ""}
+              {pending === "followUp" ? "Viggy is thinking…" : ""}
             </p>
           </form>
 

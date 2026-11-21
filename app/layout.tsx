@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Anton, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,19 +12,32 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const anton = Anton({
+  variable: "--font-anton",
+  weight: "400",
+  subsets: ["latin"],
+});
+
 export const metadata: Metadata = {
-  title: "Game Counselor: Every game has a way forward",
+  title: "Vice Guide: Your Leonida Companion",
   description:
-    "A friendly gaming companion that helps you get unstuck, understand game mechanics, and improve your skills.",
+    "Vice Guide (VG) is an unofficial AI companion for Grand Theft Auto VI Story Mode. Ask Viggy about missions, secrets, vehicles, and everything in between.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#11131b",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${anton.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <div aria-hidden="true" className="vice-backdrop" />
+        {children}
+      </body>
     </html>
   );
 }

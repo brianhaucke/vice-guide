@@ -73,17 +73,17 @@ const FAILURES: Record<ProviderFailure, { status: number; code: AskErrorCode; me
   rate_limited: {
     status: 429,
     code: "rate_limited",
-    message: "Game Counselor is getting a lot of questions right now. Please wait a moment and try again.",
+    message: "Vice Guide is getting a lot of questions right now. Please wait a moment and try again.",
   },
   unavailable: {
     status: 503,
     code: "unavailable",
-    message: "Game Counselor’s answer engine is unavailable right now. Please try again later.",
+    message: "Vice Guide’s answer engine is unavailable right now. Please try again later.",
   },
   not_configured: {
     status: 503,
     code: "not_configured",
-    message: "Game Counselor isn’t set up to answer questions yet.",
+    message: "Vice Guide isn’t set up to answer questions yet.",
   },
   timeout: {
     status: 504,
@@ -143,7 +143,7 @@ export async function POST(request: Request) {
         ok: false,
         error: {
           code: "rate_limited",
-          message: "You’re asking faster than Game Counselor can answer. Please wait a moment.",
+          message: "You’re asking faster than Viggy can answer. Please wait a moment.",
           retryAfterSeconds: waitSeconds,
         },
       },

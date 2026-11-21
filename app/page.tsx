@@ -1,117 +1,60 @@
 import CounselorComposer from "./counselor-composer";
 
-const STEPS = [
-  {
-    title: "Tell Game Counselor which game you’re playing.",
-    detail: "Just mention it in your question. Any genre works, from sprawling RPGs to tight puzzle games.",
-  },
-  {
-    title: "Describe what you’re stuck on.",
-    detail: "A quest, a boss, a build, or a mechanic that just isn’t clicking, in your own words.",
-  },
-  {
-    title: "Get clear guidance that helps you move forward.",
-    detail: "Direct answers by default, or switch to a step-by-step walkthrough or tips to level up your play.",
-  },
-];
-
 export default function Home() {
   return (
     <>
-      <header className="border-b border-line">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+      <header>
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-5 sm:px-6">
           <a href="#top" className="flex items-center gap-3 rounded-lg">
             <span
               aria-hidden="true"
-              className="grid size-9 place-items-center rounded-lg bg-grape/15 ring-1 ring-grape/40"
+              className="vice-gradient grid size-9 place-items-center rounded-lg font-display text-base tracking-wide text-background"
             >
-              <span className="pixel-dpad" />
+              VG
             </span>
-            <span className="text-lg font-bold tracking-tight">Game Counselor</span>
+            <span className="font-display text-xl uppercase tracking-[0.12em]">Vice Guide</span>
           </a>
-          <nav aria-label="Main">
-            <ul className="flex items-center gap-1 text-sm font-medium sm:text-base">
-              <li>
-                <a
-                  href="#how-it-works"
-                  className="rounded-lg px-3 py-2 text-muted transition-colors hover:bg-panel hover:text-foreground"
-                >
-                  How it works
-                </a>
-              </li>
-              <li>
-                <a
-                  href="#about"
-                  className="rounded-lg px-3 py-2 text-muted transition-colors hover:bg-panel hover:text-foreground"
-                >
-                  About
-                </a>
-              </li>
-            </ul>
-          </nav>
+          <span className="rounded-full border border-line px-3 py-1 font-mono text-[0.7rem] uppercase tracking-[0.18em] text-muted">
+            Unofficial
+          </span>
         </div>
       </header>
 
-      <main id="top" className="mx-auto w-full max-w-6xl flex-1 scroll-mt-4 px-4 sm:px-6">
-        <section aria-labelledby="hero-heading" className="pt-10 pb-6 sm:pt-14 sm:pb-8">
-          <p className="font-mono text-sm uppercase tracking-widest text-lime">
-            Your friendly gaming companion
-          </p>
-          <div aria-hidden="true" className="pixel-rule mt-3 w-20" />
-          <h1
-            id="hero-heading"
-            className="mt-6 max-w-3xl text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl"
-          >
-            Every game has a way forward.
+      <main id="top" className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16 sm:px-6">
+        <section aria-labelledby="hero-heading" className="pt-8 pb-8 sm:pt-16 sm:pb-10">
+          <h1 id="hero-heading">
+            <span className="vice-gradient-text block font-display text-6xl uppercase leading-[0.95] tracking-wide sm:text-8xl">
+              Vice Guide
+            </span>
+            <span className="mt-3 block font-mono text-sm uppercase tracking-[0.3em] text-cyan sm:text-base">
+              Your Leonida Companion
+            </span>
           </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
-            Stuck on a quest, a tough boss, a confusing mechanic, or a build that isn’t working?
-            Game Counselor helps you through the difficult moments so you can get back to playing.
-          </p>
-          <p className="mt-4 max-w-2xl text-lg font-medium">
-            Ready when you are. Just ask below.
+
+          <p className="mt-6 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-line bg-panel/70 px-3.5 py-1.5 text-xs text-muted backdrop-blur">
+            <span className="flex items-center gap-2 font-mono font-semibold uppercase tracking-[0.18em] text-foreground">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-cyan shadow-[0_0_8px_var(--cyan)]" />
+              Story Mode
+            </span>
+            <span aria-hidden="true" className="h-3 w-px bg-line" />
+            <span>Mission-specific spoilers allowed</span>
           </p>
         </section>
 
-        <section aria-label="Ask a question" className="pb-16">
+        <section aria-label="Ask Viggy">
           <CounselorComposer />
-        </section>
-
-        <section
-          id="how-it-works"
-          aria-labelledby="how-heading"
-          className="scroll-mt-4 border-t border-line py-14"
-        >
-          <h2 id="how-heading" className="text-2xl font-bold tracking-tight sm:text-3xl">
-            How it works
-          </h2>
-          <ol className="mt-8 grid gap-4 md:grid-cols-3">
-            {STEPS.map((step, index) => (
-              <li key={step.title} className="rounded-2xl border border-line bg-panel p-6">
-                <span
-                  aria-hidden="true"
-                  className="inline-grid size-10 place-items-center rounded-md bg-lime font-mono font-bold text-background"
-                >
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <p className="mt-4 text-lg font-semibold">{step.title}</p>
-                <p className="mt-2 text-muted">{step.detail}</p>
-              </li>
-            ))}
-          </ol>
         </section>
       </main>
 
-      <footer id="about" className="scroll-mt-4 border-t border-line bg-panel">
-        <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
-          <h2 className="flex items-center gap-3 text-lg font-bold">
-            <span aria-hidden="true" className="pixel-dpad" />
-            About Game Counselor
-          </h2>
-          <p className="mt-3 max-w-2xl text-muted">
-            Game Counselor is an early prototype of a gaming companion that helps players get
-            unstuck, understand mechanics, and improve their skills. Answers come from an AI
-            model, aren’t verified, and may be retained by the model provider.
+      <footer className="border-t border-line/70">
+        <div className="mx-auto w-full max-w-3xl space-y-2 px-4 py-8 text-sm text-muted sm:px-6">
+          <p>
+            Vice Guide covers Grand Theft Auto VI Story Mode only. GTA Online isn’t supported.
+          </p>
+          <p>
+            Vice Guide is an unofficial fan project. It isn’t affiliated with, endorsed by, or
+            sponsored by Rockstar Games or Take-Two Interactive. Answers come from an AI model,
+            aren’t verified, and may be retained by the model provider.
           </p>
         </div>
       </footer>
