@@ -190,8 +190,38 @@ function AnswerText({ text, sources }: Answer) {
         )}
       </div>
       {sources.length > 0 && (
-        <div className="mt-4 border-t border-line pt-3">
-          <p className="text-sm font-medium text-muted">Sources</p>
+        <details className="group mt-4">
+          <summary
+            aria-label={`Sources (${sources.length})`}
+            title="Sources"
+            className="inline-flex cursor-pointer list-none items-center gap-0.5 rounded p-0.5 text-muted/60 transition-colors hover:text-muted [&::-webkit-details-marker]:hidden"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-4"
+            >
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14Z" />
+              <path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-3 transition-transform group-open:rotate-180"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </summary>
           <ol className="mt-2 space-y-1.5 text-sm">
             {sources.map((source, index) => (
               <li key={source.url} className="flex gap-2">
@@ -209,7 +239,7 @@ function AnswerText({ text, sources }: Answer) {
               </li>
             ))}
           </ol>
-        </div>
+        </details>
       )}
     </>
   );
@@ -567,8 +597,7 @@ export default function CounselorComposer() {
           </form>
 
           <p className="mt-5 text-sm text-muted">
-            AI answers can be wrong. When sources are listed, check them before relying on the
-            answer.
+            AI answers can be wrong. Double-check anything important before relying on it.
           </p>
         </section>
       )}
