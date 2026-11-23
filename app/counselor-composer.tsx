@@ -339,6 +339,9 @@ export default function CounselorComposer() {
     setConversationCount((count) => count + 1);
     setFollowUp("");
     setFollowUpError(false);
+    // Clear the input only if it still holds the question just answered, so a
+    // new draft typed while Viggy was thinking survives.
+    setQuestion((current) => (current.trim() === text ? "" : current));
   }
 
   async function handleFollowUp(event: FormEvent<HTMLFormElement>) {
@@ -366,6 +369,14 @@ export default function CounselorComposer() {
       ],
     });
     setFollowUp("");
+  }
+
+  // Clears only the draft: the conversation, any request in flight, and the
+  // cooldown are left alone. Reusable by the future microphone button.
+  function handleClearDraft() {
+    setQuestion("");
+    setQuestionError(false);
+    questionRef.current?.focus();
   }
 
   function handleReset() {
@@ -410,7 +421,6 @@ export default function CounselorComposer() {
           name="question"
           rows={3}
           maxLength={MAX_QUESTION_CHARS}
-          readOnly={pending === "question"}
           placeholder="Ask Viggy anything about Story Mode…"
           value={question}
           onChange={(event) => {
@@ -460,7 +470,7 @@ export default function CounselorComposer() {
           {question && (
             <button
               type="button"
-              onClick={handleReset}
+              onClick={handleClearDraft}
               className="rounded-xl px-3 py-2.5 font-medium text-muted transition-colors hover:bg-panel-raised hover:text-foreground"
             >
               Clear
