@@ -245,6 +245,17 @@ function AnswerText({ text, sources }: Answer) {
   );
 }
 
+// Decorative only: hidden from screen readers, which hear the status text.
+function ThinkingDots() {
+  return (
+    <span aria-hidden="true" className="inline-flex items-center gap-1">
+      <span className="thinking-dot size-1.5 rounded-full bg-cyan" />
+      <span className="thinking-dot size-1.5 rounded-full bg-cyan" />
+      <span className="thinking-dot size-1.5 rounded-full bg-cyan" />
+    </span>
+  );
+}
+
 export default function CounselorComposer() {
   const [question, setQuestion] = useState("");
   const [questionError, setQuestionError] = useState(false);
@@ -485,8 +496,16 @@ export default function CounselorComposer() {
           </button>
         </div>
 
-        <p role="status" className={pending === "question" ? "mt-4 text-sm text-cyan" : "sr-only"}>
-          {pending === "question" ? "Viggy is thinking…" : ""}
+        <p
+          role="status"
+          className={pending === "question" ? "mt-4 flex items-center gap-2 text-sm text-cyan" : "sr-only"}
+        >
+          {pending === "question" && (
+            <>
+              Viggy is thinking…
+              <ThinkingDots />
+            </>
+          )}
         </p>
 
         <p className="mt-5 text-xs leading-relaxed text-muted sm:text-sm">
@@ -600,9 +619,16 @@ export default function CounselorComposer() {
             </button>
             <p
               role="status"
-              className={pending === "followUp" ? "mt-3 text-sm text-cyan" : "sr-only"}
+              className={
+                pending === "followUp" ? "mt-3 flex items-center gap-2 text-sm text-cyan" : "sr-only"
+              }
             >
-              {pending === "followUp" ? "Viggy is thinking…" : ""}
+              {pending === "followUp" && (
+                <>
+                  Viggy is thinking…
+                  <ThinkingDots />
+                </>
+              )}
             </p>
           </form>
 
