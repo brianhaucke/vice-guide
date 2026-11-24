@@ -13,6 +13,7 @@ import {
   type HelpMode,
   type Source,
 } from "@/lib/counselor/shared";
+import VgOrb from "./vg-orb";
 
 // Vice Guide always answers in the Direct Answer style.
 const MODE: HelpMode = "quick";
@@ -245,14 +246,28 @@ function AnswerText({ text, sources }: Answer) {
   );
 }
 
-// Decorative only: hidden from screen readers, which hear the status text.
-function ThinkingDots() {
+// Screen readers hear this; sighted players see the orb instead. `done` is
+// spoken when the request finishes; live regions only announce changes, so
+// each message is read once.
+function ThinkingStatus({ active, done = "" }: { active: boolean; done?: string }) {
   return (
-    <span aria-hidden="true" className="inline-flex items-center gap-1">
-      <span className="thinking-dot size-1.5 rounded-full bg-cyan" />
-      <span className="thinking-dot size-1.5 rounded-full bg-cyan" />
-      <span className="thinking-dot size-1.5 rounded-full bg-cyan" />
-    </span>
+    <p role="status" className="sr-only">
+      {active ? "Viggy is thinking…" : done}
+    </p>
+  );
+}
+
+// The orb in the page flow, below the follow-up form.
+function ThinkingIndicator({ active, size }: { active: boolean; size: string }) {
+  return (
+    <>
+      <ThinkingStatus active={active} />
+      {active && (
+        <div className="flex justify-center">
+          <VgOrb className={size} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -269,18 +284,31 @@ export default function CounselorComposer() {
     message: string;
   } | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  // True only after a successful main question, until the next request or reset.
+  const [answerReady, setAnswerReady] = useState(false);
+  // Asks for the question field to be focused once it is enabled again.
+  // "force" always moves focus; "ifLost" only when focus fell to the page.
+  const [questionFocus, setQuestionFocus] = useState<{ mode: "force" | "ifLost" } | null>(
+    null,
+  );
 
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const followUpRef = useRef<HTMLTextAreaElement>(null);
-  const responseHeadingRef = useRef<HTMLHeadingElement>(null);
+  const responseSectionRef = useRef<HTMLElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const busy = pending !== null || cooldown > 0;
 
+  // Runs only after a successful main question (the count never changes for
+  // follow-ups, errors, cancellation, or reset), once the answer is in the DOM.
+  // Scrolls the top of "Viggy's take" into view. Keyboard focus is left alone.
   useEffect(() => {
-    if (conversationCount > 0) {
-      responseHeadingRef.current?.focus();
-    }
+    if (conversationCount === 0) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    responseSectionRef.current?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
   }, [conversationCount]);
 
   useEffect(() => {
@@ -291,11 +319,22 @@ export default function CounselorComposer() {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // Every caller clears `pending` first, so the field is enabled by the time
+  // this runs.
+  useEffect(() => {
+    if (!questionFocus) return;
+    const active = document.activeElement;
+    if (questionFocus.mode === "force" || !active || active === document.body) {
+      questionRef.current?.focus();
+    }
+  }, [questionFocus]);
+
   async function ask(target: RequestTarget, messages: ChatMessage[]): Promise<Answer | null> {
     const controller = new AbortController();
     abortRef.current = controller;
     setPending(target);
     setRequestError(null);
+    setAnswerReady(false);
 
     try {
       const response = await fetch("/api/ask", {
@@ -339,7 +378,11 @@ export default function CounselorComposer() {
     setQuestionError(false);
 
     const answer = await ask("question", [{ role: "user", content: text }]);
-    if (answer === null) return;
+    if (answer === null) {
+      // The field was disabled mid-request, so hand focus back after an error.
+      setQuestionFocus({ mode: "ifLost" });
+      return;
+    }
 
     setConversation({
       messages: [
@@ -348,6 +391,7 @@ export default function CounselorComposer() {
       ],
     });
     setConversationCount((count) => count + 1);
+    setAnswerReady(true);
     setFollowUp("");
     setFollowUpError(false);
     // Clear the input only if it still holds the question just answered, so a
@@ -394,13 +438,15 @@ export default function CounselorComposer() {
     abortRef.current?.abort();
     abortRef.current = null;
     setPending(null);
+    setAnswerReady(false);
     setRequestError(null);
     setQuestion("");
     setQuestionError(false);
     setConversation(null);
     setFollowUp("");
     setFollowUpError(false);
-    questionRef.current?.focus();
+    // Deferred: the field may still be disabled until the reset renders.
+    setQuestionFocus({ mode: "force" });
   }
 
   function buttonLabel(target: RequestTarget, idle: string) {
@@ -426,21 +472,42 @@ export default function CounselorComposer() {
         <p id="question-hint" className="mt-1.5 text-muted">
           Missions, secrets, vehicles, and everything in between.
         </p>
-        <textarea
-          ref={questionRef}
-          id="question"
-          name="question"
-          rows={3}
-          maxLength={MAX_QUESTION_CHARS}
-          placeholder="Ask Viggy anything about Story Mode…"
-          value={question}
-          onChange={(event) => {
-            setQuestion(event.target.value);
-            if (questionError) setQuestionError(false);
-          }}
-          aria-invalid={questionError || undefined}
-          aria-describedby={questionError ? "question-hint question-error" : "question-hint"}
-          className={`${fieldClass} mt-5 min-h-28 resize-y border-2 text-lg leading-relaxed ${questionError ? "border-red-400" : "border-line"}`}
+        <div className="relative mt-5">
+          <textarea
+            ref={questionRef}
+            id="question"
+            name="question"
+            rows={3}
+            maxLength={MAX_QUESTION_CHARS}
+            placeholder="Ask Viggy anything about Story Mode…"
+            value={question}
+            disabled={pending === "question"}
+            onChange={(event) => {
+              setQuestion(event.target.value);
+              if (questionError) setQuestionError(false);
+            }}
+            aria-invalid={questionError || undefined}
+            aria-describedby={questionError ? "question-hint question-error" : "question-hint"}
+            className={`${fieldClass} min-h-28 resize-y border-2 text-lg leading-relaxed disabled:cursor-not-allowed disabled:opacity-70 ${questionError ? "border-red-400" : "border-line"}`}
+          />
+          {/* Hovers on the field's top edge without taking up layout space. Its
+              lowest point stays inside the top border and padding, so the
+              question text is never covered. */}
+          {pending === "question" && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 -translate-y-full"
+            >
+              <div className="vg-orb-float">
+                {/* Smaller from sm up, where the heading sits closer to the field. */}
+                <VgOrb className="size-24 sm:size-20" />
+              </div>
+            </div>
+          )}
+        </div>
+        <ThinkingStatus
+          active={pending === "question"}
+          done={answerReady ? "Viggy’s answer is ready." : ""}
         />
 
         {questionError && (
@@ -456,7 +523,7 @@ export default function CounselorComposer() {
           </p>
         )}
 
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-4 flex items-center gap-3 max-[359px]:gap-2">
           <button
             type="button"
             disabled
@@ -482,7 +549,8 @@ export default function CounselorComposer() {
             <button
               type="button"
               onClick={handleClearDraft}
-              className="rounded-xl px-3 py-2.5 font-medium text-muted transition-colors hover:bg-panel-raised hover:text-foreground"
+              disabled={pending === "question"}
+              className="rounded-xl px-3 py-2.5 font-medium text-muted max-[359px]:px-2 transition-colors hover:bg-panel-raised hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted"
             >
               Clear
             </button>
@@ -490,23 +558,12 @@ export default function CounselorComposer() {
           <button
             type="submit"
             disabled={busy}
-            className="vice-gradient ml-auto h-12 flex-1 rounded-xl px-7 text-lg font-semibold text-background shadow-lg shadow-pink/20 transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 sm:flex-none"
+            className="vice-gradient ml-auto h-12 min-w-0 flex-1 rounded-xl px-7 text-lg font-semibold max-sm:px-3 max-[359px]:text-base text-background shadow-lg shadow-pink/20 transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 sm:flex-none"
           >
             {buttonLabel("question", "Ask Viggy")}
           </button>
         </div>
 
-        <p
-          role="status"
-          className={pending === "question" ? "mt-4 flex items-center gap-2 text-sm text-cyan" : "sr-only"}
-        >
-          {pending === "question" && (
-            <>
-              Viggy is thinking…
-              <ThinkingDots />
-            </>
-          )}
-        </p>
 
         <p className="mt-5 text-xs leading-relaxed text-muted sm:text-sm">
           Questions are sent to an AI model (OpenAI GPT-5.5) and may be retained by the
@@ -516,8 +573,9 @@ export default function CounselorComposer() {
 
       {conversation && (
         <section
+          ref={responseSectionRef}
           aria-labelledby="response-heading"
-          className="mt-6 rounded-2xl border border-line bg-panel/85 p-5 backdrop-blur sm:p-7"
+          className="scroll-mt-4 mt-6 rounded-2xl border border-line bg-panel/85 p-5 backdrop-blur sm:p-7"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -526,8 +584,6 @@ export default function CounselorComposer() {
               </p>
               <h2
                 id="response-heading"
-                ref={responseHeadingRef}
-                tabIndex={-1}
                 className="mt-1 font-display text-2xl uppercase tracking-wide sm:text-3xl"
               >
                 Viggy’s take
@@ -617,19 +673,7 @@ export default function CounselorComposer() {
             >
               {buttonLabel("followUp", "Send follow-up")}
             </button>
-            <p
-              role="status"
-              className={
-                pending === "followUp" ? "mt-3 flex items-center gap-2 text-sm text-cyan" : "sr-only"
-              }
-            >
-              {pending === "followUp" && (
-                <>
-                  Viggy is thinking…
-                  <ThinkingDots />
-                </>
-              )}
-            </p>
+            <ThinkingIndicator active={pending === "followUp"} size="mt-4 size-24 sm:size-28" />
           </form>
 
           <p className="mt-5 text-sm text-muted">

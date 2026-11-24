@@ -83,35 +83,139 @@
   background: linear-gradient(100deg, var(--pink), var(--sunset));
 }
 
-/* "Viggy is thinking" dots: a gentle staggered fade and scale, static with reduced motion. */
-.thinking-dot {
-  opacity: 0.7;
+/*
+ * VG Orb loading state. Without motion it is a still globe: meridians sit at
+ * their resting angles, the halo and flare hold a soft glow, and the comet on
+ * the orbit ring stays put. SPIN_SECONDS in vg-orb.tsx matches the 14s spin.
+ */
+.vg-orb-meridian {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleX(var(--vg-orb-scale, 1));
+}
+
+.vg-orb-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0.85;
+}
+
+.vg-orb-flare {
+  opacity: 0.35;
+}
+
+.vg-orb-comet {
+  stroke-dashoffset: -30;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .thinking-dot {
-    animation: thinking-pulse 1.4s ease-in-out infinite;
+  .vg-orb {
+    animation: vg-orb-enter 0.35s ease-out both;
   }
 
-  .thinking-dot:nth-child(2) {
-    animation-delay: 0.2s;
+  /* Each great circle swings between full width and edge-on, offset by its angle. */
+  .vg-orb-meridian {
+    animation: vg-orb-spin 7s ease-in-out infinite alternate;
+    will-change: transform;
   }
 
-  .thinking-dot:nth-child(3) {
-    animation-delay: 0.4s;
+  .vg-orb-glow {
+    animation: vg-orb-breathe 4.2s ease-in-out infinite;
+  }
+
+  .vg-orb-flare {
+    animation: vg-orb-flare 6.5s ease-in-out infinite;
+  }
+
+  .vg-orb-comet {
+    animation: vg-orb-orbit 5s linear infinite;
   }
 }
 
-@keyframes thinking-pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.2;
-    transform: scale(0.8);
+/*
+ * Wrapper for the orb when it hovers on the question field's top edge: a soft pool of
+ * light under it sells the lift, and it bobs gently when motion is allowed.
+ */
+.vg-orb-float {
+  position: relative;
+  isolation: isolate;
+}
+
+.vg-orb-float::after {
+  content: "";
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  bottom: -2%;
+  height: 12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(67 217 232 / 0.28), rgb(255 93 143 / 0.12) 60%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vg-orb-float {
+    animation: vg-orb-hover 3.6s ease-in-out infinite;
   }
-  40% {
+}
+
+@keyframes vg-orb-hover {
+  0%,
+  100% {
+    transform: translateY(1px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes vg-orb-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+/* Half of a 14s turn; `alternate` plays it back so scaleX traces a cosine. */
+@keyframes vg-orb-spin {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(-1);
+  }
+}
+
+@keyframes vg-orb-breathe {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: scale(0.96);
+  }
+  50% {
     opacity: 1;
-    transform: scale(1.2);
+    transform: scale(1.04);
+  }
+}
+
+/* Mostly dim, with a brief sweep of light once per cycle. */
+@keyframes vg-orb-flare {
+  0%,
+  55%,
+  100% {
+    opacity: 0.15;
+  }
+  70% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes vg-orb-orbit {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
   }
 }
 
