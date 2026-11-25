@@ -257,17 +257,42 @@ function ThinkingStatus({ active, done = "" }: { active: boolean; done?: string 
   );
 }
 
-// The orb in the page flow, below the follow-up form.
-function ThinkingIndicator({ active, size }: { active: boolean; size: string }) {
+// Border, opacity, and cursor for a question field: tinted cyan while its
+// request is in flight (the orb sits on top), red when invalid.
+function fieldStateClass(busy: boolean, invalid: boolean) {
+  if (busy) return "cursor-not-allowed border-cyan/35 opacity-70";
+  return invalid ? "border-red-400" : "border-line";
+}
+
+// Wraps a question field and, while `active`, puts the VG orb in front of it.
+// Shared by the main and follow-up fields so their loading states match.
+function OrbField({
+  active,
+  className = "",
+  children,
+}: {
+  active: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <>
-      <ThinkingStatus active={active} />
+    <div className={`relative ${className}`}>
+      {children}
+      {/* Absolutely positioned, so it takes no layout space. It is taller than
+          the field and overhangs into the gaps above and below. The 3.5px lift
+          offsets the ~7px inline gap below the textarea, centring the orb on
+          the field itself rather than on this wrapper. */}
       {active && (
-        <div className="flex justify-center">
-          <VgOrb className={size} />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[calc(50%-3.5px)] left-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
+        >
+          <div className="vg-orb-float">
+            <VgOrb className="size-32 sm:size-40 lg:size-44" />
+          </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -472,7 +497,7 @@ export default function CounselorComposer() {
         <p id="question-hint" className="mt-1.5 text-muted">
           Missions, secrets, vehicles, and everything in between.
         </p>
-        <div className="relative mt-5">
+        <OrbField active={pending === "question"} className="mt-5">
           <textarea
             ref={questionRef}
             id="question"
@@ -488,23 +513,9 @@ export default function CounselorComposer() {
             }}
             aria-invalid={questionError || undefined}
             aria-describedby={questionError ? "question-hint question-error" : "question-hint"}
-            className={`${fieldClass} min-h-28 resize-y border-2 text-lg leading-relaxed disabled:cursor-not-allowed disabled:opacity-70 ${questionError ? "border-red-400" : "border-line"}`}
+            className={`${fieldClass} min-h-28 resize-y border-2 text-lg leading-relaxed ${fieldStateClass(pending === "question", questionError)}`}
           />
-          {/* Hovers on the field's top edge without taking up layout space. Its
-              lowest point stays inside the top border and padding, so the
-              question text is never covered. */}
-          {pending === "question" && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 -translate-y-full"
-            >
-              <div className="vg-orb-float">
-                {/* Smaller from sm up, where the heading sits closer to the field. */}
-                <VgOrb className="size-24 sm:size-20" />
-              </div>
-            </div>
-          )}
-        </div>
+        </OrbField>
         <ThinkingStatus
           active={pending === "question"}
           done={answerReady ? "Viggy’s answer is ready." : ""}
@@ -639,23 +650,25 @@ export default function CounselorComposer() {
             <p id="follow-up-hint" className="mt-1 text-sm text-muted">
               Viggy remembers what you’ve asked so far in this conversation.
             </p>
-            <textarea
-              ref={followUpRef}
-              id="follow-up"
-              name="follow-up"
-              rows={2}
-              maxLength={MAX_QUESTION_CHARS}
-              readOnly={pending === "followUp"}
-              placeholder="Anything else you’d like to know?"
-              value={followUp}
-              onChange={(event) => {
-                setFollowUp(event.target.value);
-                if (followUpError) setFollowUpError(false);
-              }}
-              aria-invalid={followUpError || undefined}
-              aria-describedby={followUpError ? "follow-up-hint follow-up-error" : "follow-up-hint"}
-              className={`${fieldClass} mt-2 resize-y ${followUpError ? "border-red-400" : "border-line"}`}
-            />
+            <OrbField active={pending === "followUp"} className="mt-2">
+              <textarea
+                ref={followUpRef}
+                id="follow-up"
+                name="follow-up"
+                rows={2}
+                maxLength={MAX_QUESTION_CHARS}
+                readOnly={pending === "followUp"}
+                placeholder="Anything else you’d like to know?"
+                value={followUp}
+                onChange={(event) => {
+                  setFollowUp(event.target.value);
+                  if (followUpError) setFollowUpError(false);
+                }}
+                aria-invalid={followUpError || undefined}
+                aria-describedby={followUpError ? "follow-up-hint follow-up-error" : "follow-up-hint"}
+                className={`${fieldClass} resize-y ${fieldStateClass(pending === "followUp", followUpError)}`}
+              />
+            </OrbField>
             {followUpError && (
               <p id="follow-up-error" role="alert" className="mt-2 text-sm text-red-200">
                 Type a follow-up question first, then send it.
@@ -673,7 +686,7 @@ export default function CounselorComposer() {
             >
               {buttonLabel("followUp", "Send follow-up")}
             </button>
-            <ThinkingIndicator active={pending === "followUp"} size="mt-4 size-24 sm:size-28" />
+            <ThinkingStatus active={pending === "followUp"} />
           </form>
 
           <p className="mt-5 text-sm text-muted">

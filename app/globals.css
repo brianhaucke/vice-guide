@@ -133,8 +133,9 @@
 }
 
 /*
- * Wrapper for the orb when it hovers on the question field's top edge: a soft pool of
- * light under it sells the lift, and it bobs gently when motion is allowed.
+ * Wrapper for the orb when it sits in front of the question field: a soft dark
+ * vignette behind it fades the field's text into the orb rather than cutting it
+ * off, and it bobs gently when motion is allowed.
  */
 .vg-orb-float {
   position: relative;
@@ -144,13 +145,10 @@
 .vg-orb-float::after {
   content: "";
   position: absolute;
-  left: 20%;
-  right: 20%;
-  bottom: -2%;
-  height: 12%;
+  inset: -6% -22%;
   z-index: -1;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(67 217 232 / 0.28), rgb(255 93 143 / 0.12) 60%, transparent);
+  background: radial-gradient(closest-side, rgb(17 19 27 / 0.9) 45%, rgb(17 19 27 / 0.55) 70%, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
