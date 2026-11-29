@@ -91,6 +91,10 @@ export function stripCitationMarkers(text: string, sourceCount: number): string 
     .trim();
 }
 
+// Lets /api/voice/speak verify that an answer came from /api/ask. Opaque to the
+// browser: send `token` back with the unchanged answer. See speech-token.ts.
+export type SpeechGrant = { token: string; expiresAt: number };
+
 export type AskResponse =
-  | { ok: true; answer: string; mode: HelpMode; sources: Source[] }
+  | { ok: true; answer: string; mode: HelpMode; sources: Source[]; speech?: SpeechGrant }
   | { ok: false; error: { code: AskErrorCode; message: string; retryAfterSeconds?: number } };

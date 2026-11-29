@@ -1,3 +1,5 @@
+import { isVoiceEnabled } from "@/lib/voice/guard";
+
 import CounselorComposer from "./counselor-composer";
 
 export default function Home() {
@@ -41,8 +43,8 @@ export default function Home() {
           </p>
         </section>
 
-        <section aria-label="Ask Viggy">
-          <CounselorComposer />
+        <section aria-label="Ask Vicki">
+          <CounselorComposer voiceEnabled={isVoiceEnabled()} />
         </section>
       </main>
 
@@ -53,8 +55,8 @@ export default function Home() {
           </p>
           <p>
             Vice Guide is an unofficial fan project. It isn’t affiliated with, endorsed by, or
-            sponsored by Rockstar Games or Take-Two Interactive. Answers come from an AI model,
-            aren’t verified, and may be retained by the model provider.
+            sponsored by Rockstar Games or Take-Two Interactive. Answers come from an AI model
+            and aren’t verified.
           </p>
         </div>
       </footer>

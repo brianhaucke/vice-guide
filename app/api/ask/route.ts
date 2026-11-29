@@ -1,5 +1,6 @@
 import { generateAnswer, type ProviderFailure } from "@/lib/counselor/openai";
 import { MAX_TOKENS_BY_MODE, buildInstructions } from "@/lib/counselor/prompts";
+import { createSpeechToken } from "@/lib/counselor/speech-token";
 import {
   MAX_ANSWER_CHARS,
   MAX_HISTORY_MESSAGES,
@@ -10,7 +11,9 @@ import {
   type AskRequest,
   type AskResponse,
   type ChatMessage,
+  type SpeechGrant,
 } from "@/lib/counselor/shared";
+import { isVoiceEnabled } from "@/lib/voice/guard";
 
 // Development-only safeguard. These counters live in server memory: they reset
 // whenever the server restarts (including dev reloads) and aren't shared across
@@ -107,6 +110,18 @@ const FAILURES: Record<ProviderFailure, { status: number; code: AskErrorCode; me
   },
 };
 
+// Additive and optional: lets /api/voice/speak prove an answer came from here.
+// Signing never changes the answer, and a signing problem never fails it.
+function speechGrant(answer: string, sourceCount: number): SpeechGrant | undefined {
+  if (!isVoiceEnabled()) return undefined;
+  try {
+    return createSpeechToken(answer, sourceCount) ?? undefined;
+  } catch (error) {
+    console.warn(`[counselor] speech token not issued: ${error instanceof Error ? error.name : "error"}`);
+    return undefined;
+  }
+}
+
 function reply(body: AskResponse, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -143,7 +158,7 @@ export async function POST(request: Request) {
         ok: false,
         error: {
           code: "rate_limited",
-          message: "You’re asking faster than Viggy can answer. Please wait a moment.",
+          message: "You’re asking faster than Vicki can answer. Please wait a moment.",
           retryAfterSeconds: waitSeconds,
         },
       },
@@ -157,7 +172,8 @@ export async function POST(request: Request) {
   });
 
   if (result.ok) {
-    return reply({ ok: true, answer: result.text, mode: parsed.mode, sources: result.sources });
+    const speech = speechGrant(result.text, result.sources.length);
+    return reply({ ok: true, answer: result.text, mode: parsed.mode, sources: result.sources, ...(speech ? { speech } : {}) });
   }
 
   const failure = FAILURES[result.kind];

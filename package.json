@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --no-warnings --import ./tests/support/register.mjs --test \"tests/*.test.ts\""
   },
   "dependencies": {
     "next": "16.4.3",

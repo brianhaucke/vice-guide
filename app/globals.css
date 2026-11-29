@@ -232,3 +232,102 @@
   opacity: 0.8;
   pointer-events: none;
 }
+
+/*
+ * Voice controls. The mic glows red while recording, gets a turning ring while
+ * a recording is transcribed, and three bars bounce while Vicki speaks. With
+ * reduced motion they hold still: the red stop button, the timer and the text
+ * say the same thing.
+ */
+.vg-mic-recording {
+  box-shadow: 0 0 0 3px rgb(248 113 113 / 0.35);
+}
+
+.vg-mic-working::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 0.85rem;
+  border: 2px solid transparent;
+  border-top-color: var(--cyan);
+  border-right-color: var(--pink);
+}
+
+.vg-speaking {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 0.875rem;
+}
+
+.vg-speaking > span {
+  width: 3px;
+  height: 40%;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.vg-speaking-on > span:nth-child(2) {
+  height: 100%;
+}
+
+.vg-speaking-on > span:nth-child(3) {
+  height: 65%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vg-mic-recording {
+    animation: vg-mic-pulse 1.4s ease-in-out infinite;
+  }
+
+  .vg-mic-working::after {
+    animation: vg-mic-turn 0.9s linear infinite;
+  }
+
+  .vg-rec-dot {
+    animation: vg-rec-blink 1s steps(2, jump-none) infinite;
+  }
+
+  .vg-speaking-on > span {
+    animation: vg-speak-bar 0.9s ease-in-out infinite alternate;
+  }
+
+  .vg-speaking-on > span:nth-child(2) {
+    animation-delay: -0.3s;
+  }
+
+  .vg-speaking-on > span:nth-child(3) {
+    animation-delay: -0.6s;
+  }
+}
+
+@keyframes vg-mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgb(248 113 113 / 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgb(248 113 113 / 0.12);
+  }
+}
+
+@keyframes vg-mic-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes vg-rec-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes vg-speak-bar {
+  from {
+    height: 25%;
+  }
+  to {
+    height: 100%;
+  }
+}

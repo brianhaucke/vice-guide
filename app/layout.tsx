@@ -21,7 +21,7 @@ const anton = Anton({
 export const metadata: Metadata = {
   title: "Vice Guide: Your Leonida Companion",
   description:
-    "Vice Guide (VG) is an unofficial AI companion for Grand Theft Auto VI Story Mode. Ask Viggy about missions, secrets, vehicles, and everything in between.",
+    "Vice Guide (VG) is an unofficial AI companion for Grand Theft Auto VI Story Mode. Ask Vicki about missions, secrets, vehicles, and everything in between.",
 };
 
 export const viewport: Viewport = {

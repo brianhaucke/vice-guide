@@ -12,15 +12,23 @@ import {
   type ChatMessage,
   type HelpMode,
   type Source,
+  type SpeechGrant,
 } from "@/lib/counselor/shared";
+import { parseAnswer } from "@/lib/counselor/answer-format";
+import { MAX_RECORDING_SECONDS } from "@/lib/voice/browser/recorder";
+import { voiceStatusText } from "@/lib/voice/browser/voice-turn";
+import { useVoiceTurn, type VoiceTarget } from "./use-voice-turn";
 import VgOrb from "./vg-orb";
+import { MicButton, SpeechNotice, VoiceStatusBar } from "./voice-controls";
 
 // Vice Guide always answers in the Direct Answer style.
 const MODE: HelpMode = "quick";
 
 type PlayerMessage = { id: number; role: "player"; text: string };
-type CounselorMessage = { id: number; role: "counselor"; text: string; sources: Source[] };
-type Answer = { text: string; sources: Source[] };
+// `text` is the answer exactly as /api/ask returned it, and `speech` is the
+// grant that lets /api/voice/speak read that exact text aloud.
+type CounselorMessage = { id: number; role: "counselor"; text: string; sources: Source[]; speech?: SpeechGrant };
+type Answer = { text: string; sources: Source[]; speech?: SpeechGrant };
 type ConversationMessage = PlayerMessage | CounselorMessage;
 
 type Conversation = {
@@ -28,11 +36,6 @@ type Conversation = {
 };
 
 type RequestTarget = "question" | "followUp";
-
-type Block =
-  | { type: "paragraph"; text: string }
-  | { type: "steps"; start: number; items: string[] }
-  | { type: "tips"; items: string[] };
 
 const fieldClass =
   "w-full rounded-xl border bg-background/80 px-4 py-3 text-base text-foreground placeholder:text-muted/70 transition-colors hover:border-violet/50 focus:border-cyan";
@@ -63,45 +66,6 @@ function toHistory(messages: ConversationMessage[], nextQuestion: string): ChatM
     total -= history.shift()!.content.length;
   }
   return history;
-}
-
-function stripEmphasis(text: string): string {
-  return text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/(^|\W)\*(\S(?:.*?\S)?)\*(?=\W|$)/g, "$1$2");
-}
-
-function parseAnswer(text: string): Block[] {
-  const blocks: Block[] = [];
-  let paragraph: string[] = [];
-
-  const flushParagraph = () => {
-    if (paragraph.length) blocks.push({ type: "paragraph", text: paragraph.join(" ") });
-    paragraph = [];
-  };
-
-  for (const rawLine of text.split("\n")) {
-    const line = rawLine.trim();
-    const step = line.match(/^(\d+)[.)]\s+(.*)$/);
-    const tip = line.match(/^[-*•]\s+(.*)$/);
-    const last = blocks[blocks.length - 1];
-
-    if (!line) {
-      flushParagraph();
-    } else if (step) {
-      flushParagraph();
-      const item = stripEmphasis(step[2]);
-      if (last?.type === "steps") last.items.push(item);
-      else blocks.push({ type: "steps", start: Number(step[1]), items: [item] });
-    } else if (tip) {
-      flushParagraph();
-      const item = stripEmphasis(tip[1]);
-      if (last?.type === "tips") last.items.push(item);
-      else blocks.push({ type: "tips", items: [item] });
-    } else {
-      paragraph.push(stripEmphasis(line.replace(/^#+\s*/, "")));
-    }
-  }
-  flushParagraph();
-  return blocks;
 }
 
 function hostname(url: string): string {
@@ -252,7 +216,7 @@ function AnswerText({ text, sources }: Answer) {
 function ThinkingStatus({ active, done = "" }: { active: boolean; done?: string }) {
   return (
     <p role="status" className="sr-only">
-      {active ? "Viggy is thinking…" : done}
+      {active ? "Vicki is thinking…" : done}
     </p>
   );
 }
@@ -296,7 +260,9 @@ function OrbField({
   );
 }
 
-export default function CounselorComposer() {
+// `voiceEnabled` comes from the server (isVoiceEnabled). The mic also needs a
+// browser that can record; otherwise the disabled placeholder stays.
+export default function CounselorComposer({ voiceEnabled = false }: { voiceEnabled?: boolean }) {
   const [question, setQuestion] = useState("");
   const [questionError, setQuestionError] = useState(false);
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -322,11 +288,47 @@ export default function CounselorComposer() {
   const responseSectionRef = useRef<HTMLElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const busy = pending !== null || cooldown > 0;
+  const {
+    state: voiceState,
+    supported: voiceSupported,
+    cooldown: voiceCooldown,
+    audioRef,
+    start: startVoiceTurn,
+    stop: stopRecording,
+    cancel: cancelVoice,
+    stopSpeaking,
+    playAnswer,
+  } = useVoiceTurn({
+    submit: (target, text) => submitQuestion(target, text),
+    // Voice replaces any typed draft with what was heard (it's what's asked).
+    onTranscript: (target, text) => {
+      if (target === "question") {
+        setQuestion(text);
+        setQuestionError(false);
+      } else {
+        setFollowUp(text);
+        setFollowUpError(false);
+      }
+    },
+    onError: (target, message) => setRequestError({ target, message }),
+    cancelAsk: () => abortRef.current?.abort(),
+  });
+  const voiceOn = voiceEnabled && voiceSupported;
+  const { phase: voicePhase, target: voiceTarget } = voiceState;
+  // While a recording is in progress or being transcribed, typed submits wait.
+  const voiceCapturing = voicePhase === "recording" || voicePhase === "transcribing";
+
+  // The voice stage of one form: "idle" unless its voice question is underway.
+  function voiceStage(target: VoiceTarget) {
+    if (voiceTarget !== target) return "idle";
+    return voicePhase === "recording" || voicePhase === "transcribing" || voicePhase === "asking" ? voicePhase : "idle";
+  }
+
+  const busy = pending !== null || cooldown > 0 || voiceCapturing;
 
   // Runs only after a successful main question (the count never changes for
   // follow-ups, errors, cancellation, or reset), once the answer is in the DOM.
-  // Scrolls the top of "Viggy's take" into view. Keyboard focus is left alone.
+  // Scrolls the top of "Vicki's take" into view. Keyboard focus is left alone.
   useEffect(() => {
     if (conversationCount === 0) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -355,6 +357,8 @@ export default function CounselorComposer() {
   }, [questionFocus]);
 
   async function ask(target: RequestTarget, messages: ChatMessage[]): Promise<Answer | null> {
+    // A new request always replaces the one in flight.
+    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setPending(target);
@@ -371,7 +375,7 @@ export default function CounselorComposer() {
       const data = (await response.json()) as AskResponse;
       if (data.ok) {
         const sources = (data.sources ?? []).filter((source) => isSafeUrl(source.url));
-        return { text: data.answer, sources };
+        return { text: data.answer, sources, speech: data.speech };
       }
 
       setRequestError({ target, message: data.error.message });
@@ -390,6 +394,46 @@ export default function CounselorComposer() {
     }
   }
 
+  // The one path from a question to an answer, shared by typing and voice.
+  // Returns the new counselor message, or null if there's no answer (the
+  // error, if any, is already shown).
+  async function submitQuestion(target: RequestTarget, text: string): Promise<CounselorMessage | null> {
+    if (target === "question") {
+      const answer = await ask("question", [{ role: "user", content: text }]);
+      if (answer === null) {
+        // The field was disabled mid-request, so hand focus back after an error.
+        setQuestionFocus({ mode: "ifLost" });
+        return null;
+      }
+
+      const message: CounselorMessage = { id: 2, role: "counselor", ...answer };
+      setConversation({
+        messages: [{ id: 1, role: "player", text }, message],
+      });
+      setConversationCount((count) => count + 1);
+      setAnswerReady(true);
+      setFollowUp("");
+      setFollowUpError(false);
+      // Clear the input only if it still holds the question just answered, so a
+      // new draft typed while Vicki was thinking survives.
+      setQuestion((current) => (current.trim() === text ? "" : current));
+      return message;
+    }
+
+    if (!conversation) return null;
+    const answer = await ask("followUp", toHistory(conversation.messages, text));
+    if (answer === null) return null;
+
+    const nextId = conversation.messages.length + 1;
+    const message: CounselorMessage = { id: nextId + 1, role: "counselor", ...answer };
+    setConversation({
+      ...conversation,
+      messages: [...conversation.messages, { id: nextId, role: "player", text }, message],
+    });
+    setFollowUp("");
+    return message;
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -401,27 +445,8 @@ export default function CounselorComposer() {
       return;
     }
     setQuestionError(false);
-
-    const answer = await ask("question", [{ role: "user", content: text }]);
-    if (answer === null) {
-      // The field was disabled mid-request, so hand focus back after an error.
-      setQuestionFocus({ mode: "ifLost" });
-      return;
-    }
-
-    setConversation({
-      messages: [
-        { id: 1, role: "player", text },
-        { id: 2, role: "counselor", ...answer },
-      ],
-    });
-    setConversationCount((count) => count + 1);
-    setAnswerReady(true);
-    setFollowUp("");
-    setFollowUpError(false);
-    // Clear the input only if it still holds the question just answered, so a
-    // new draft typed while Viggy was thinking survives.
-    setQuestion((current) => (current.trim() === text ? "" : current));
+    cancelVoice();
+    await submitQuestion("question", text);
   }
 
   async function handleFollowUp(event: FormEvent<HTMLFormElement>) {
@@ -435,20 +460,8 @@ export default function CounselorComposer() {
       return;
     }
     setFollowUpError(false);
-
-    const answer = await ask("followUp", toHistory(conversation.messages, text));
-    if (answer === null) return;
-
-    const nextId = conversation.messages.length + 1;
-    setConversation({
-      ...conversation,
-      messages: [
-        ...conversation.messages,
-        { id: nextId, role: "player", text },
-        { id: nextId + 1, role: "counselor", ...answer },
-      ],
-    });
-    setFollowUp("");
+    cancelVoice();
+    await submitQuestion("followUp", text);
   }
 
   // Clears only the draft: the conversation, any request in flight, and the
@@ -459,7 +472,15 @@ export default function CounselorComposer() {
     questionRef.current?.focus();
   }
 
+  function startVoice(target: VoiceTarget) {
+    setRequestError(null);
+    setQuestionError(false);
+    setFollowUpError(false);
+    void startVoiceTurn(target);
+  }
+
   function handleReset() {
+    cancelVoice();
     abortRef.current?.abort();
     abortRef.current = null;
     setPending(null);
@@ -482,6 +503,14 @@ export default function CounselorComposer() {
 
   return (
     <div>
+      {voiceOn && (
+        <>
+          <audio ref={audioRef} data-voice="audio" hidden playsInline preload="none" />
+          <p role="status" data-voice="announce" className="sr-only">
+            {voiceStatusText(voiceState)}
+          </p>
+        </>
+      )}
       <form
         onSubmit={handleSubmit}
         noValidate
@@ -497,33 +526,41 @@ export default function CounselorComposer() {
         <p id="question-hint" className="mt-1.5 text-muted">
           Missions, secrets, vehicles, and everything in between.
         </p>
-        <OrbField active={pending === "question"} className="mt-5">
+        <OrbField active={pending === "question" || voiceStage("question") === "transcribing"} className="mt-5">
           <textarea
             ref={questionRef}
             id="question"
             name="question"
             rows={3}
             maxLength={MAX_QUESTION_CHARS}
-            placeholder="Ask Viggy anything about Story Mode…"
+            placeholder="Ask Vicki anything about Story Mode…"
             value={question}
-            disabled={pending === "question"}
+            disabled={pending === "question" || voiceStage("question") !== "idle"}
             onChange={(event) => {
               setQuestion(event.target.value);
               if (questionError) setQuestionError(false);
             }}
             aria-invalid={questionError || undefined}
             aria-describedby={questionError ? "question-hint question-error" : "question-hint"}
-            className={`${fieldClass} min-h-28 resize-y border-2 text-lg leading-relaxed ${fieldStateClass(pending === "question", questionError)}`}
+            className={`${fieldClass} min-h-28 resize-y border-2 text-lg leading-relaxed ${fieldStateClass(pending === "question" || voiceStage("question") !== "idle", questionError)}`}
           />
         </OrbField>
+        {voiceStage("question") !== "idle" && (
+          <VoiceStatusBar
+            stage={voiceStage("question") as "recording" | "transcribing" | "asking"}
+            seconds={voiceState.seconds}
+            maxSeconds={MAX_RECORDING_SECONDS}
+            onCancel={cancelVoice}
+          />
+        )}
         <ThinkingStatus
           active={pending === "question"}
-          done={answerReady ? "Viggy’s answer is ready." : ""}
+          done={answerReady ? "Vicki’s answer is ready." : ""}
         />
 
         {questionError && (
           <p id="question-error" role="alert" className={`${alertClass} mt-3`}>
-            Type your question first. Tell Viggy the mission or what’s happening, and we’ll take
+            Type your question first. Tell Vicki the mission or what’s happening, and we’ll take
             it from there.
           </p>
         )}
@@ -535,27 +572,40 @@ export default function CounselorComposer() {
         )}
 
         <div className="mt-4 flex items-center gap-3 max-[359px]:gap-2">
-          <button
-            type="button"
-            disabled
-            aria-label="Voice input (coming soon)"
-            title="Voice input is coming soon"
-            className="grid size-12 shrink-0 cursor-not-allowed place-items-center rounded-xl border border-line text-muted/70"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-5"
+          {voiceOn ? (
+            <MicButton
+              stage={voiceStage("question")}
+              seconds={voiceState.seconds}
+              disabled={busy}
+              cooldown={voiceCooldown}
+              label="Ask Vicki by voice"
+              onStart={() => startVoice("question")}
+              onStop={stopRecording}
+              className="size-12"
+            />
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="Voice input (coming soon)"
+              title="Voice input is coming soon"
+              className="grid size-12 shrink-0 cursor-not-allowed place-items-center rounded-xl border border-line text-muted/70"
             >
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-            </svg>
-          </button>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-5"
+              >
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              </svg>
+            </button>
+          )}
           {question && (
             <button
               type="button"
@@ -571,14 +621,22 @@ export default function CounselorComposer() {
             disabled={busy}
             className="vice-gradient ml-auto h-12 min-w-0 flex-1 rounded-xl px-7 text-lg font-semibold max-sm:px-3 max-[359px]:text-base text-background shadow-lg shadow-pink/20 transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 sm:flex-none"
           >
-            {buttonLabel("question", "Ask Viggy")}
+            {buttonLabel("question", "Ask Vicki")}
           </button>
         </div>
 
 
         <p className="mt-5 text-xs leading-relaxed text-muted sm:text-sm">
-          Questions are sent to an AI model (OpenAI GPT-5.5) and may be retained by the
-          provider. Answers aren’t verified. Don’t include personal info.
+          If you ask by text, your question is sent to OpenAI to generate a response.
+          {voiceOn && (
+            <span data-voice="privacy">
+              {" "}
+              If you ask by voice, your recording is sent to OpenAI for transcription, and the
+              resulting answer text is sent to ElevenLabs to generate spoken audio.
+            </span>
+          )}{" "}
+          Please refer to each provider’s privacy policy for information about data handling
+          and retention. Answers aren’t verified. Don’t include personal info.
         </p>
       </form>
 
@@ -597,7 +655,7 @@ export default function CounselorComposer() {
                 id="response-heading"
                 className="mt-1 font-display text-2xl uppercase tracking-wide sm:text-3xl"
               >
-                Viggy’s take
+                Vicki’s take
               </h2>
             </div>
             <button
@@ -626,12 +684,19 @@ export default function CounselorComposer() {
                     className="rounded-xl border border-line border-l-2 border-l-pink/70 bg-background/80 px-4 py-4 sm:px-5"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">Viggy</p>
+                      <p className="font-semibold">Vicki</p>
                       <span className="rounded-md border border-cyan/40 px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider text-cyan">
                         AI answer · not verified
                       </span>
                     </div>
                     <AnswerText text={message.text} sources={message.sources} />
+                    {voiceState.speech?.messageId === message.id && (
+                      <SpeechNotice
+                        speech={voiceState.speech}
+                        onStop={stopSpeaking}
+                        onPlay={playAnswer}
+                      />
+                    )}
                   </li>
                 ),
               )}
@@ -648,16 +713,16 @@ export default function CounselorComposer() {
               Ask a follow-up
             </label>
             <p id="follow-up-hint" className="mt-1 text-sm text-muted">
-              Viggy remembers what you’ve asked so far in this conversation.
+              Vicki remembers what you’ve asked so far in this conversation.
             </p>
-            <OrbField active={pending === "followUp"} className="mt-2">
+            <OrbField active={pending === "followUp" || voiceStage("followUp") === "transcribing"} className="mt-2">
               <textarea
                 ref={followUpRef}
                 id="follow-up"
                 name="follow-up"
                 rows={2}
                 maxLength={MAX_QUESTION_CHARS}
-                readOnly={pending === "followUp"}
+                readOnly={pending === "followUp" || voiceStage("followUp") !== "idle"}
                 placeholder="Anything else you’d like to know?"
                 value={followUp}
                 onChange={(event) => {
@@ -666,9 +731,17 @@ export default function CounselorComposer() {
                 }}
                 aria-invalid={followUpError || undefined}
                 aria-describedby={followUpError ? "follow-up-hint follow-up-error" : "follow-up-hint"}
-                className={`${fieldClass} resize-y ${fieldStateClass(pending === "followUp", followUpError)}`}
+                className={`${fieldClass} resize-y ${fieldStateClass(pending === "followUp" || voiceStage("followUp") !== "idle", followUpError)}`}
               />
             </OrbField>
+            {voiceStage("followUp") !== "idle" && (
+              <VoiceStatusBar
+                stage={voiceStage("followUp") as "recording" | "transcribing" | "asking"}
+                seconds={voiceState.seconds}
+                maxSeconds={MAX_RECORDING_SECONDS}
+                onCancel={cancelVoice}
+              />
+            )}
             {followUpError && (
               <p id="follow-up-error" role="alert" className="mt-2 text-sm text-red-200">
                 Type a follow-up question first, then send it.
@@ -679,13 +752,35 @@ export default function CounselorComposer() {
                 {requestError.message}
               </p>
             )}
-            <button
-              type="submit"
-              disabled={busy}
-              className="mt-3 rounded-xl bg-cyan px-5 py-2.5 font-semibold text-background transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100"
-            >
-              {buttonLabel("followUp", "Send follow-up")}
-            </button>
+            {voiceOn ? (
+              <div data-voice="row" className="mt-3 flex items-center gap-3">
+                <MicButton
+                  stage={voiceStage("followUp")}
+                  seconds={voiceState.seconds}
+                  disabled={busy}
+                  cooldown={voiceCooldown}
+                  label="Ask a follow-up by voice"
+                  onStart={() => startVoice("followUp")}
+                  onStop={stopRecording}
+                  className="size-11"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-cyan px-5 py-2.5 font-semibold text-background transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100"
+                >
+                  {buttonLabel("followUp", "Send follow-up")}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={busy}
+                className="mt-3 rounded-xl bg-cyan px-5 py-2.5 font-semibold text-background transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100"
+              >
+                {buttonLabel("followUp", "Send follow-up")}
+              </button>
+            )}
             <ThinkingStatus active={pending === "followUp"} />
           </form>
 
