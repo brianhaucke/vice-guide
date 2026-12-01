@@ -2,7 +2,7 @@
 // on /api/ask. OpenAI and ElevenLabs are replaced by a fetch stub; nothing
 // leaves the machine.
 import assert from "node:assert/strict";
-import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { POST as ask } from "@/app/api/ask/route";
 import { POST as speak } from "@/app/api/voice/speak/route";
@@ -10,6 +10,7 @@ import { POST as transcribe } from "@/app/api/voice/transcribe/route";
 import { toSpeechText } from "@/lib/counselor/speech-text";
 import { SPEECH_TOKEN_TTL_MS, createSpeechToken } from "@/lib/counselor/speech-token";
 import type { AskResponse } from "@/lib/counselor/shared";
+import { MAX_WAV_BYTES, WAV_BYTES_PER_SECOND, wavHeader } from "@/lib/voice/wav";
 
 const SECRET = "route-test-secret-0123456789-abcdefghij";
 const env = process.env as Record<string, string | undefined>;
@@ -82,14 +83,22 @@ async function errorCode(response: Response) {
 
 // --- /api/voice/transcribe ---------------------------------------------------
 
-const AUDIO = new Uint8Array(4096).fill(7);
+// A valid upload: the canonical WAV header and `seconds` of 16 kHz mono PCM.
+function wav(seconds: number): Uint8Array<ArrayBuffer> {
+  const dataBytes = Math.round((seconds * WAV_BYTES_PER_SECOND) / 2) * 2;
+  const bytes = new Uint8Array(44 + dataBytes).fill(7);
+  bytes.set(wavHeader(dataBytes));
+  return bytes;
+}
+const AUDIO = wav(1);
+const FULL = wav(62);
 
 function recording(options: { type?: string; body?: Uint8Array<ArrayBuffer>; ip?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
   return new Request("http://localhost:3000/api/voice/transcribe", {
     method: "POST",
     headers: {
       host: "localhost:3000",
-      "content-type": options.type ?? "audio/mp4",
+      "content-type": options.type ?? "audio/wav",
       "x-forwarded-for": options.ip ?? newIp(),
       ...options.headers,
     },
@@ -98,10 +107,26 @@ function recording(options: { type?: string; body?: Uint8Array<ArrayBuffer>; ip?
   });
 }
 
+// The hourly budgets live in the route module, so each budget test runs in
+// its own fake hour (Date only; timers stay real) and starts from zero.
+let fakeHour = 0;
+async function inFreshHour(run: () => Promise<void>) {
+  fakeHour += 1;
+  mock.timers.enable({ apis: ["Date"], now: Date.UTC(2031, 0, 1) + fakeHour * 3_600_000 });
+  try {
+    await run();
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+const transcribed = () => json({ text: "ok", usage: { type: "duration", seconds: 1 } });
+
 describe("POST /api/voice/transcribe", () => {
-  it("returns the trimmed transcript and sends the GTA vocabulary", async () => {
-    upstream = () => json({ text: "  Where's the closest Ammu-Nation?  ", usage: { type: "duration", seconds: 2 } });
-    const response = await transcribe(recording({ type: "audio/webm;codecs=opus" }));
+  it("returns the trimmed transcript, sends the WAV as is, and sends the GTA vocabulary", async () => {
+    upstream = () => json({ text: "  Where's the closest Ammu-Nation?  ", usage: { type: "duration", seconds: 5 } });
+    const body = wav(5);
+    const response = await transcribe(recording({ body }));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), { text: "Where's the closest Ammu-Nation?" });
@@ -110,26 +135,43 @@ describe("POST /api/voice/transcribe", () => {
     const form = await new Request(calls[0].url, calls[0].init).formData();
     assert.equal(form.get("model"), "gpt-transcribe");
     assert.ok(form.getAll("keywords[]").includes("Ammu-Nation") || String(form.get("keywords")).includes("Ammu-Nation"));
-    assert.equal((form.get("file") as File).name, "question.webm");
-    assert.ok(!logs.join("\n").includes("Ammu-Nation"), "the transcript is never logged");
+    const file = form.get("file") as File;
+    assert.equal(file.name, "question.wav");
+    assert.equal(file.type, "audio/wav");
+    assert.deepEqual(new Uint8Array(await file.arrayBuffer()), body);
+    const log = logs.join("\n");
+    assert.match(log, /"seconds":5/);
+    assert.match(log, /"audioSeconds":5/);
+    assert.ok(!log.includes("Ammu-Nation"), "the transcript is never logged");
   });
 
   it("is off in production unless VOICE_ENABLED=1", async () => {
     env.NODE_ENV = "production";
     assert.equal((await transcribe(recording())).status, 404);
     env.VOICE_ENABLED = "1";
-    upstream = () => json({ text: "ok" });
+    upstream = transcribed;
     assert.equal((await transcribe(recording())).status, 200);
   });
 
   it("validates the request before calling OpenAI", async () => {
+    const eightKHz = wav(5);
+    new DataView(eightKHz.buffer).setUint32(24, 8000, true);
+    const lyingLength = wav(5);
+    new DataView(lyingLength.buffer).setUint32(40, 600 * 32_000, true);
     const cases: [Request, number, string][] = [
       [recording({ headers: { origin: "https://evil.example" } }), 403, "bad_origin"],
       [recording({ type: "text/plain" }), 415, "unsupported_format"],
       [recording({ type: "" }), 415, "unsupported_format"],
+      [recording({ type: "audio/webm;codecs=opus" }), 415, "unsupported_format"],
+      [recording({ type: "audio/mp4" }), 415, "unsupported_format"],
+      [recording({ type: "audio/x-wav" }), 415, "unsupported_format"],
+      [recording({ body: eightKHz }), 415, "unsupported_format"],
+      [recording({ body: lyingLength }), 415, "unsupported_format"],
+      [recording({ body: new Uint8Array(20_000).fill(1) }), 415, "unsupported_format"],
       [recording({ body: new Uint8Array(100) }), 400, "empty"],
-      [recording({ body: new Uint8Array(2 * 1024 * 1024 + 1) }), 413, "too_large"],
-      [recording({ headers: { "content-length": String(50 * 1024 * 1024) } }), 413, "too_large"],
+      [recording({ body: wav(0.29) }), 400, "empty"],
+      [recording({ body: new Uint8Array(MAX_WAV_BYTES + 2) }), 413, "too_long"],
+      [recording({ headers: { "content-length": String(50 * 1024 * 1024) } }), 413, "too_long"],
     ];
     for (const [request, status, code] of cases) {
       const response = await transcribe(request);
@@ -142,9 +184,16 @@ describe("POST /api/voice/transcribe", () => {
     assert.equal(calls.length, 0);
   });
 
-  it("accepts a recording just under the 2 MB cap", async () => {
-    upstream = () => json({ text: "ok" });
-    assert.equal((await transcribe(recording({ body: new Uint8Array(2 * 1024 * 1024).fill(1) }))).status, 200);
+  it("accepts exactly 62 seconds and refuses anything longer", async () => {
+    upstream = transcribed;
+    assert.equal(FULL.length, MAX_WAV_BYTES);
+    assert.equal((await transcribe(recording({ body: FULL }))).status, 200);
+    const over = new Uint8Array(MAX_WAV_BYTES + 2);
+    over.set(wavHeader(MAX_WAV_BYTES + 2 - 44));
+    const response = await transcribe(recording({ body: over }));
+    assert.equal(response.status, 413);
+    assert.match(await response.text(), /Keep questions under a minute/);
+    assert.equal(calls.length, 1);
   });
 
   it("limits each client to 10 recordings a minute", async () => {
@@ -184,6 +233,102 @@ describe("POST /api/voice/transcribe", () => {
     setTimeout(() => controller.abort(), 10);
     assert.equal((await pending).status, 499);
   });
+
+  it("warns if OpenAI measures more audio than the bytes allow", async () => {
+    upstream = () => json({ text: "ok", usage: { type: "duration", seconds: 40 } });
+    assert.equal((await transcribe(recording({ body: wav(5) }))).status, 200);
+    assert.match(logs.join("\n"), /duration mismatch .*"seconds":5,"audioSeconds":40/);
+  });
+});
+
+describe("POST /api/voice/transcribe: audio budgets", () => {
+  it("holds each client to 600 audio-seconds an hour", () =>
+    inFreshHour(async () => {
+      upstream = transcribed;
+      const ip = newIp();
+      for (let i = 0; i < 9; i += 1) assert.equal((await transcribe(recording({ ip, body: FULL }))).status, 200, `upload ${i + 1}`);
+      const refused = await transcribe(recording({ ip, body: FULL })); // 558 + 62 > 600
+      assert.equal(refused.status, 429);
+      const body = (await refused.json()) as { error: { code: string; message: string; retryAfterSeconds: number } };
+      assert.equal(body.error.code, "voice_quota");
+      assert.match(body.error.message, /voice time this hour/);
+      assert.equal(body.error.retryAfterSeconds, 3600, "until the top of the hour");
+      assert.equal(refused.headers.get("retry-after"), "3600");
+      assert.equal(calls.length, 9, "the refused upload never reached OpenAI");
+      mock.timers.tick(61_000); // past the separate 10-a-minute limit, same hour
+      assert.equal((await transcribe(recording({ ip, body: wav(42) }))).status, 200, "558 + 42 = 600 still fits");
+      assert.equal((await transcribe(recording({ body: FULL }))).status, 200, "other clients unaffected");
+    }));
+
+  it("holds the app to 3,600 audio-seconds an hour, charged from the real data length", () =>
+    inFreshHour(async () => {
+      upstream = transcribed;
+      for (let i = 0; i < 58; i += 1) assert.equal((await transcribe(recording({ body: FULL }))).status, 200, `upload ${i + 1}`); // 3,596 s
+      assert.equal((await transcribe(recording({ body: wav(4) }))).status, 200, "3,600 exactly");
+      const refused = await transcribe(recording({ body: wav(0.5) })); // charged 1 s, rounded up
+      assert.equal(refused.status, 429);
+      assert.equal(await errorCode(refused), "rate_limited");
+      assert.equal(calls.length, 59);
+    }));
+
+  it("doesn't charge the app budget for a client's refused upload", () =>
+    inFreshHour(async () => {
+      upstream = transcribed;
+      const ip = newIp();
+      for (let i = 0; i < 9; i += 1) await transcribe(recording({ ip, body: FULL })); // 558
+      assert.equal(await errorCode(await transcribe(recording({ ip, body: FULL }))), "voice_quota");
+      for (let i = 0; i < 49; i += 1) assert.equal((await transcribe(recording({ body: FULL }))).status, 200); // 3,596
+      assert.equal((await transcribe(recording({ body: wav(4) }))).status, 200, "3,600: the refused 62 s was never charged");
+      assert.equal((await transcribe(recording({ body: wav(1) }))).status, 429);
+    }));
+
+  it("charges before sending: concurrent uploads can't exceed either budget", () =>
+    inFreshHour(async () => {
+      // OpenAI holds every request open until released.
+      const waiting: (() => void)[] = [];
+      upstream = () => new Promise((resolve) => waiting.push(() => resolve(transcribed())));
+
+      // One client, ten uploads at once: nine fit in 600 s.
+      const ip = newIp();
+      const sameClient = Array.from({ length: 10 }, () => transcribe(recording({ ip, body: FULL })));
+      const refusedEarly = await Promise.race([sameClient[9], new Promise((r) => setTimeout(() => r(null), 2000))]);
+      assert.ok(refusedEarly instanceof Response, "refused before any OpenAI reply");
+      assert.equal(refusedEarly.status, 429);
+      assert.equal(await errorCode(refusedEarly), "voice_quota");
+      while (calls.length < 9) await new Promise((r) => setTimeout(r, 5));
+      assert.equal(calls.length, 9);
+
+      // Fill the app budget to 3,476 s (558 in flight + 47 more), then three
+      // clients at once with 124 s left: two fit, one is refused.
+      waiting.splice(0).forEach((release) => release());
+      await Promise.all(sameClient);
+      for (let i = 0; i < 47; i += 1) {
+        const pending = transcribe(recording({ body: FULL }));
+        while (waiting.length === 0) await new Promise((r) => setTimeout(r, 1));
+        waiting.shift()!();
+        assert.equal((await pending).status, 200);
+      }
+      const before = calls.length;
+      const three = [0, 1, 2].map(() => transcribe(recording({ body: FULL })));
+      const settled = await Promise.race([Promise.any(three.map((p) => p.then((r) => (r.status === 429 ? r : Promise.reject())))), new Promise((r) => setTimeout(() => r(null), 2000))]);
+      assert.ok(settled instanceof Response, "one refused while the other two are still in flight");
+      assert.equal(await errorCode(settled), "rate_limited");
+      while (calls.length < before + 2) await new Promise((r) => setTimeout(r, 5));
+      assert.equal(calls.length - before, 2);
+      waiting.splice(0).forEach((release) => release());
+      const statuses = (await Promise.all(three)).map((r) => r.status).sort();
+      assert.deepEqual(statuses, [200, 200, 429]);
+    }));
+
+  it("keeps the charge when OpenAI fails after the audio was sent", () =>
+    inFreshHour(async () => {
+      const ip = newIp();
+      let n = 0;
+      upstream = () => json({ error: { message: "x" } }, n++ % 2 ? 400 : 500);
+      for (let i = 0; i < 9; i += 1) assert.notEqual((await transcribe(recording({ ip, body: FULL }))).status, 200);
+      upstream = transcribed;
+      assert.equal(await errorCode(await transcribe(recording({ ip, body: FULL }))), "voice_quota", "failed uploads still count");
+    }));
 });
 
 // --- /api/voice/speak --------------------------------------------------------
@@ -222,7 +367,7 @@ describe("POST /api/voice/speak", () => {
     assert.match(calls[0].url, /^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\/EXAVITQu4vr4xnSDxMaL\/stream\?output_format=mp3_44100_128$/);
     assert.equal((calls[0].init.headers as Record<string, string>)["xi-api-key"], "test-elevenlabs-key");
     const sent = sentText(calls[0]);
-    assert.equal(sent.text, "Head to Ammu-Nation on Ocean Drive.\n1. Open the map.\n2. Set a waypoint.");
+    assert.equal(sent.text, "Head to Am-yoo-Nation on Ocean Drive.\n1. Open the map.\n2. Set a waypoint.");
     assert.equal(sent.text, toSpeechText(ANSWER, 1).text);
     assert.deepEqual([sent.model_id, sent.apply_text_normalization], ["eleven_flash_v2_5", "auto"]);
     assert.ok(!logs.join("\n").includes("Ocean Drive"), "answer text is never logged");
@@ -403,7 +548,7 @@ describe("/api/ask speech token", () => {
     calls = [];
     const spoken = await speak(speakRequest({ answer: body.answer, token: body.speech.token }));
     assert.equal(spoken.status, 200);
-    assert.equal(sentText(calls[0]).text, "Head to Ammu-Nation on Ocean Drive.\n1. Open the map.\n2. Set a waypoint.");
+    assert.equal(sentText(calls[0]).text, "Head to Am-yoo-Nation on Ocean Drive.\n1. Open the map.\n2. Set a waypoint.");
 
     calls = [];
     const edited = await speak(speakRequest({ answer: body.answer.replace("Ocean Drive", "Vice Beach"), token: body.speech.token }));

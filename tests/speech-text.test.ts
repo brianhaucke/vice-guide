@@ -6,7 +6,8 @@ import { SPEECH_MAX_CHARS, toSpeechText } from "@/lib/counselor/speech-text";
 
 // The words a player sees, in order, mirroring how the composer renders an
 // answer: list numbers come from the list's `start`, and "[n]" markers that
-// point at a source render as links rather than words.
+// point at a source render as links rather than words. The approved spoken
+// forms (below) are applied before splitting into words.
 function displayedWords(answer: string, sourceCount: number): string[] {
   const visible = (text: string) =>
     text.replace(/\[(\d{1,2})\]/g, (marker, n) => (Number(n) >= 1 && Number(n) <= sourceCount ? " " : marker));
@@ -15,12 +16,23 @@ function displayedWords(answer: string, sourceCount: number): string[] {
     if (block.type === "paragraph") pieces.push(visible(block.text));
     else block.items.forEach((item, i) => pieces.push(`${block.type === "steps" ? `${block.start + i} ` : ""}${visible(item)}`));
   }
-  return words(pieces.join(" "));
+  return words(approvedSpokenForms(pieces.join(" ")));
 }
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-// Every spoken word must appear in the displayed answer, in the same order.
+// The only speech substitutions the invariant below allows, written out here
+// independently of speech-text.ts so that a new substitution there fails these
+// tests until it is reviewed and added: a dash between two numbers is read
+// "to", and Ammu-Nation is respelled "Am-yoo-Nation".
+function approvedSpokenForms(text: string): string {
+  return text
+    .replace(/\bammu(?:[-‐‑]|\s+)?nation/gi, "Am-yoo-Nation")
+    .replace(/(\d[%kKmMbBs]?)\s*[–—]\s*(?=[~$]*\d)/g, "$1 to ");
+}
+
+// Every spoken word must appear in the displayed answer, in the same order,
+// allowing only the approved substitutions above.
 function assertDerived(spoken: string, answer: string, sourceCount: number) {
   const shown = displayedWords(answer, sourceCount);
   let at = 0;
@@ -55,6 +67,12 @@ const ANSWERS: { name: string; answer: string; sources: number }[] = [
     sources: 1,
   },
   { name: "steps starting at 4", answer: "Continue from step 4:\n4. Retry Checkpoint\n5) Equip armor", sources: 0 },
+  {
+    name: "ranges and Ammu-Nation in steps and tips",
+    answer:
+      "Expect $900–$15,000 at AMMU-NATION [1].\n\n1. Visit 2 — 3 Ammunations\n2. Budget ~$500–$700\n\n- Ammu Nation’s rifles cost 10%—15% more\n- The ammunition lasts 10–15 minutes",
+    sources: 1,
+  },
 ];
 
 describe("toSpeechText", () => {
@@ -63,7 +81,7 @@ describe("toSpeechText", () => {
     assert.equal(truncated, false);
     assert.equal(
       text,
-      "The closest Ammu-Nation to the Vice City safehouse is on Ocean Drive.\n1. Open the map and set a waypoint.\n2. Drive north for about 2 blocks.\n3. Buy the shotgun for $1,250.",
+      "The closest Am-yoo-Nation to the Vice City safehouse is on Ocean Drive.\n1. Open the map and set a waypoint.\n2. Drive north for about 2 blocks.\n3. Buy the shotgun for $1,250.",
     );
     assert.equal(toSpeechText(ANSWERS[2].answer, 0).text, "Check the official guide at. You can also read IGN's walkthrough or (fan notes).");
   });
@@ -92,7 +110,7 @@ describe("toSpeechText", () => {
   it("still strips nearby Markdown the same way", () => {
     assert.equal(toSpeechText("**Bold**, *italic*, __under__ and `code`.", 0).text, "Bold, italic, under and code.");
     assert.equal(toSpeechText("- **~$500** for the ~~old~~ *Vapid* `Dominator`", 0).text, "~$500 for the old Vapid Dominator.");
-    assert.equal(toSpeechText("Costs ~$500 [1] at Ammu-Nation [2].", 2).text, "Costs ~$500 at Ammu-Nation.");
+    assert.equal(toSpeechText("Costs ~$500 [1] at Ammu-Nation [2].", 2).text, "Costs ~$500 at Am-yoo-Nation.");
   });
 
   it("keeps bracketed numbers that aren't citations, as the screen shows them", () => {
@@ -159,5 +177,164 @@ describe("toSpeechText length limit", () => {
     assert.ok(text.length <= SPEECH_MAX_CHARS);
     assert.match(text, /word…$/);
     assertDerived(text, run, 0);
+  });
+});
+
+describe("toSpeechText: numeric ranges are read with \"to\"", () => {
+  const spoken = (text: string) => toSpeechText(text, 0).text;
+
+  it("reads an en or em dash between numbers as \"to\", with or without spaces", () => {
+    const cases: [string, string][] = [
+      ["It costs $900–$15,000.", "It costs $900 to $15,000."],
+      ["Answer in 1–3 sentences.", "Answer in 1 to 3 sentences."],
+      ["About ~$500–$700.", "About ~$500 to $700."],
+      ["Wait 10–15 minutes.", "Wait 10 to 15 minutes."],
+      ["Wait 10 – 15 minutes.", "Wait 10 to 15 minutes."],
+      ["Wait 10—15 minutes.", "Wait 10 to 15 minutes."],
+      ["Wait 10 — 15 minutes.", "Wait 10 to 15 minutes."],
+      ["Wait 10 –15 minutes.", "Wait 10 to 15 minutes."],
+    ];
+    for (const [answer, expected] of cases) assert.equal(spoken(answer), expected, answer);
+  });
+
+  it("handles currency, commas, decimals, percentages and suffixes", () => {
+    const cases: [string, string][] = [
+      ["$1,250–$2,500", "$1,250 to $2,500."],
+      ["$900–15,000", "$900 to 15,000."],
+      ["~2–~3 stars", "~2 to ~3 stars."],
+      ["1.5–2.5 km", "1.5 to 2.5 km."],
+      ["$1.2M–$1.5M", "$1.2M to $1.5M."],
+      ["10k–20k views", "10k to 20k views."],
+      ["10%–20% off", "10% to 20% off."],
+      ["10–20% off", "10 to 20% off."],
+      ["the 1980s–1990s", "the 1980s to 1990s."],
+      ["Pays $1,000,000–$2,000,000.", "Pays $1,000,000 to $2,000,000."],
+      ["Costs (~$500–$700) total", "Costs (~$500 to $700) total."],
+      ["Ranges: 1–3, 4–6.", "Ranges: 1 to 3, 4 to 6."],
+    ];
+    for (const [answer, expected] of cases) assert.equal(spoken(answer), expected, answer);
+  });
+
+  it("leaves hyphens, dates, scores, negatives, codes and word dashes alone", () => {
+    const unchanged = [
+      "Lose a 5-star wanted level.",
+      "Released 2026-11-30.",
+      "They won 3-2.",
+      "Items A–Z.",
+      "It drops to -5 degrees.",
+      "It drops to −5 degrees.",
+      "Spend $900-$1,200.",
+      "Vice City – Leonida.",
+      "Vice City—Leonida.",
+      "Mission 3 – the heist.",
+      "The heist — 3 crew.",
+      "Patch v1.5–2.0.",
+      "Call 555–0100.",
+      "Dial 1–800–555–0199.",
+      "Score 2–3–1.",
+      "Chapter 1–A.",
+      "Use 3–4x zoom.",
+    ];
+    for (const answer of unchanged) assert.equal(spoken(answer), answer, answer);
+  });
+
+  it("applies inside numbered steps and bullets", () => {
+    assert.equal(
+      toSpeechText("1. Save $900–$1,200\n2. Wait 10—15 minutes\n\n- Costs ~$500–$700\n- **2–3** stars", 0).text,
+      "1. Save $900 to $1,200.\n2. Wait 10 to 15 minutes.\nCosts ~$500 to $700.\n2 to 3 stars.",
+    );
+  });
+});
+
+describe("toSpeechText: Ammu-Nation pronunciation", () => {
+  const spoken = (text: string) => toSpeechText(text, 0).text;
+
+  it("respells every form of the name as Am-yoo-Nation", () => {
+    const cases: [string, string][] = [
+      ["Go to Ammu-Nation.", "Go to Am-yoo-Nation."],
+      ["Go to Ammu Nation.", "Go to Am-yoo-Nation."],
+      ["Go to Ammunation.", "Go to Am-yoo-Nation."],
+      ["Go to AMMU-NATION.", "Go to Am-yoo-Nation."],
+      ["Go to ammu-nation.", "Go to Am-yoo-Nation."],
+      ["Go to AmmuNation.", "Go to Am-yoo-Nation."],
+      ["Go to Ammu‑Nation.", "Go to Am-yoo-Nation."],
+      ["Visit two Ammu-Nations.", "Visit two Am-yoo-Nations."],
+      ["Visit two AMMU-NATIONS.", "Visit two Am-yoo-Nations."],
+      ["Visit two Ammunations.", "Visit two Am-yoo-Nations."],
+      ["Ammu-Nation's stock grows.", "Am-yoo-Nation's stock grows."],
+      ["Ammu-Nation’s stock grows.", "Am-yoo-Nation’s stock grows."],
+      ["The Ammu-Nations' prices vary.", "The Am-yoo-Nations' prices vary."],
+      ["**Ammu-Nation** [1], then Ammu-Nation again.", "Am-yoo-Nation, then Am-yoo-Nation again."],
+    ];
+    for (const [answer, expected] of cases) assert.equal(toSpeechText(answer, 1).text, expected, answer);
+  });
+
+  it("leaves ammunition and other words alone", () => {
+    for (const answer of [
+      "Buy ammunition first.",
+      "AMMUNITION is cheap.",
+      "Ammunitions run low.",
+      "Ammu is not a word.",
+      "The nation is Leonida.",
+      "Hammu-Nation is a typo.",
+      "Ammu-Nationwide sales.",
+    ]) {
+      assert.equal(spoken(answer), answer, answer);
+    }
+  });
+
+  it("applies inside numbered steps and bullets", () => {
+    assert.equal(
+      toSpeechText("1. Open Ammu-Nation\n2. Buy ammunition\n\n- Ammunations restock daily", 0).text,
+      "1. Open Am-yoo-Nation.\n2. Buy ammunition.\nAm-yoo-Nations restock daily.",
+    );
+  });
+});
+
+describe("toSpeechText: substitutions are speech-only", () => {
+  const answer = "## Gear up\n\nExpect $900–$15,000 at Ammu-Nation [1].\n\n1. Visit 2–3 Ammu-Nations\n- Buy ammunition";
+
+  it("leaves the displayed answer and its parse unchanged", () => {
+    const before = JSON.stringify(parseAnswer(answer));
+    const copy = answer.slice();
+    toSpeechText(answer, 1);
+    assert.equal(answer, copy);
+    assert.equal(JSON.stringify(parseAnswer(answer)), before);
+    assert.deepEqual(parseAnswer(answer), [
+      { type: "paragraph", text: "Gear up" },
+      { type: "paragraph", text: "Expect $900–$15,000 at Ammu-Nation [1]." },
+      { type: "steps", start: 1, items: ["Visit 2–3 Ammu-Nations"] },
+      { type: "tips", items: ["Buy ammunition"] },
+    ]);
+  });
+
+  it("speaks the substituted text", () => {
+    assert.equal(
+      toSpeechText(answer, 1).text,
+      "Gear up.\nExpect $900 to $15,000 at Am-yoo-Nation.\n1. Visit 2 to 3 Am-yoo-Nations.\nBuy ammunition.",
+    );
+  });
+
+  it("the derived-words check refuses anything beyond the approved substitutions", () => {
+    assert.throws(() => assertDerived("Expect $900 to $15,000 at Ammo Nation.", "Expect $900–$15,000 at Ammu-Nation.", 0));
+    assert.throws(() => assertDerived("Wait 10 to 15 minutes.", "Wait 10-15 minutes.", 0), "an ASCII hyphen isn't a range");
+    assert.throws(() => assertDerived("Pick A to Z.", "Pick A–Z.", 0));
+    assertDerived("Expect $900 to $15,000 at Am-yoo-Nation.", "Expect $900–$15,000 at Ammu-Nation.", 0);
+  });
+
+  it("keeps the 2,500-character limit, measured after substitution", () => {
+    const sentence = (i: number) => `Stop ${i} at Ammu-Nation costs $${i}00–$${i + 1}00.`;
+    const long = Array.from({ length: 80 }, (_, i) => sentence(i + 1)).join(" ");
+    const full = toSpeechText(long, 0, Infinity).text;
+    const result = toSpeechText(long, 0);
+    assert.ok(full.length > SPEECH_MAX_CHARS);
+    assert.ok(full.length > long.length, "substitutions lengthen the speech");
+    assert.equal(result.truncated, true);
+    assert.equal(result.totalChars, full.length);
+    assert.ok(result.text.length <= SPEECH_MAX_CHARS);
+    assert.ok(full.startsWith(result.text));
+    assert.match(result.text, /00\.$/);
+    assert.ok(!/[–—]|Ammu-Nation/.test(result.text));
+    assertDerived(result.text, long, 0);
   });
 });

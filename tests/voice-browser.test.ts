@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { speechErrorKind, speechRequestBody } from "@/lib/voice/browser/player";
-import { MAX_RECORDING_SECONDS, RecorderError, TapRecorder, UPLOADABLE_TYPES } from "@/lib/voice/browser/recorder";
+import { MAX_RECORDING_SECONDS, RECORDABLE_TYPES, RecorderError, TapRecorder, canRecord, supportedRecordingType } from "@/lib/voice/browser/recorder";
 
 // --- the speech request ------------------------------------------------------
 
@@ -167,26 +167,63 @@ describe("TapRecorder", () => {
     await assert.rejects(new TapRecorder().start(), (error: RecorderError) => error.code === "unsupported");
   });
 
-  it("rejects a recorded format the server won't accept, and releases the mic", async () => {
-    FakeMediaRecorder.types = [];
-    const original = FakeMediaRecorder.prototype.start;
+  it("rejects a finished recording that isn't WebM, and releases the mic", async () => {
+    const recorder = new TapRecorder();
+    const { done } = await recorder.start();
+    (recorder as unknown as { recorder: FakeMediaRecorder }).recorder.mimeType = "audio/mp4";
+    recorder.stop();
+    await assert.rejects(done, (error: RecorderError) => error.code === "format");
+    assert.equal(live(), 0);
+  });
+
+  it("records WebM/Opus only, preferring Opus", () => {
+    assert.equal(supportedRecordingType(), "audio/webm;codecs=opus");
+    FakeMediaRecorder.types = ["audio/webm"];
     try {
-      const recorder = new TapRecorder();
-      const { done } = await recorder.start();
-      (recorder as unknown as { recorder: FakeMediaRecorder }).recorder.mimeType = "audio/x-weird";
-      recorder.stop();
-      await assert.rejects(done, (error: RecorderError) => error.code === "format");
+      assert.equal(supportedRecordingType(), "audio/webm");
+    } finally {
+      FakeMediaRecorder.types = ["audio/webm;codecs=opus", "audio/webm"];
+    }
+    assert.deepEqual(RECORDABLE_TYPES, ["audio/webm", "video/webm"]);
+  });
+
+  it("never falls back to MP4 or the browser default: no WebM means a clear error before the mic opens", async () => {
+    FakeMediaRecorder.types = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/aac"];
+    let asked = 0;
+    getUserMedia = async () => {
+      asked += 1;
+      return { getTracks: () => [], getAudioTracks: () => [] };
+    };
+    try {
+      assert.equal(supportedRecordingType(), "");
+      await assert.rejects(
+        new TapRecorder().start(),
+        (error: RecorderError) => error.code === "format" && /can’t record in a format Vicki understands/.test(error.message),
+      );
+      assert.equal(asked, 0, "no permission prompt");
       assert.equal(live(), 0);
     } finally {
       FakeMediaRecorder.types = ["audio/webm;codecs=opus", "audio/webm"];
-      FakeMediaRecorder.prototype.start = original;
     }
   });
 
-  it("only produces types the transcription route accepts", async () => {
-    const { readFileSync } = await import("node:fs");
-    const route = readFileSync("app/api/voice/transcribe/route.ts", "utf8");
-    const serverTypes = [...route.matchAll(/^\s+"([a-z]+\/[a-z0-9.+-]+)":/gm)].map((match) => match[1]).sort();
-    assert.deepEqual([...UPLOADABLE_TYPES].sort(), serverTypes);
+  it("asks MediaRecorder for the WebM type explicitly", async () => {
+    const recorder = new TapRecorder();
+    const { done } = await recorder.start();
+    assert.equal((recorder as unknown as { recorder: FakeMediaRecorder }).recorder.mimeType, "audio/webm;codecs=opus");
+    recorder.cancel();
+    await done;
+  });
+
+  it("shows the mic wherever MediaRecorder exists, so a browser without WebM gets the error above", () => {
+    assert.equal(canRecord(), true);
+    FakeMediaRecorder.types = [];
+    try {
+      assert.equal(canRecord(), true);
+    } finally {
+      FakeMediaRecorder.types = ["audio/webm;codecs=opus", "audio/webm"];
+    }
+    delete g.MediaRecorder;
+    assert.equal(canRecord(), false);
   });
 });

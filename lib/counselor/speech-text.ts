@@ -1,6 +1,8 @@
 // Turns a counselor answer into the text Vicki speaks. Deterministic and
-// rule-based (no AI call): it only removes things and adds punctuation, so
-// every spoken word comes from the answer as displayed, in the same order.
+// rule-based (no AI call): it removes things, adds punctuation, and applies a
+// fixed, reviewed list of pronunciation substitutions (SPOKEN_FORMS below), so
+// every spoken word comes from the answer as displayed, in the same order, or
+// from one of those substitutions. The answer on screen is never changed.
 import { parseAnswer } from "./answer-format";
 import { stripCitationMarkers } from "./shared";
 
@@ -21,10 +23,41 @@ const MARKDOWN_LINK = /\[([^\]\n]+)\]\((?:https?:\/\/|www\.)[^\s)]*\)/g;
 const URL = /\b(?:https?:\/\/|www\.)[^\s<>()[\]]+/g;
 const ENDS_SENTENCE = /[.!?:;…]["'”’)\]]*$/;
 
+// A number as written in an answer: optional "~" (about) and "$", digits with
+// optional thousands commas and decimals, and an optional %, k/M/B or "s"
+// (1990s) suffix.
+const NUMBER = String.raw`~?\$?\d+(?:,\d{3})*(?:\.\d+)?(?:%|[kKmMbBs](?![\p{L}\p{N}]))?`;
+// An en or em dash between two numbers is a range, read "to". The dash alone
+// is read as a pause, so "$900–$15,000" lost its "to". Not matched: ASCII
+// hyphens (5-star, 2026-11-30, 3-2, -5), dashes next to words (A–Z, Vice
+// City – Leonida), numbers glued to letters or other digits (v1.5–2.0), a
+// right-hand number with a leading zero (555–0100), and chains of three or
+// more numbers (1–800–555), which are more likely codes than ranges.
+const NUMBER_RANGE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_.,~$]|[–—]\s*)(${NUMBER})\s*[–—]\s*(?!0\d)(${NUMBER})(?![\p{L}\p{N}_]|[.,]\d|\s*[–—]\s*[~$]*\d)`,
+  "gu",
+);
+
+// Speech-only pronunciation fixes, applied after Markdown is removed. Each is
+// a deliberate, reviewed exception to "only words from the answer"; the
+// speech tests allow exactly these and nothing else.
+const SPOKEN_FORMS: [RegExp, (match: string, ...groups: string[]) => string][] = [
+  // Ammu-Nation is a pun on "ammunition" (AM-yoo-NAY-shun). Spelled as is,
+  // ElevenLabs says "Amoo Nation". Covers "Ammu-Nation", "Ammu Nation",
+  // "Ammunation", any case, plurals; possessive apostrophes are left in place.
+  // "ammunition" doesn't match.
+  [/\bammu(?:[-\u2010\u2011]|\s+)?nation(s?)\b/gi, (_, plural) => `Am-yoo-Nation${plural ? "s" : ""}`],
+  [NUMBER_RANGE, (_, from, to) => `${from} to ${to}`],
+];
+
+function spokenForms(text: string): string {
+  return SPOKEN_FORMS.reduce((result, [pattern, replace]) => result.replace(pattern, replace), text);
+}
+
 // Removes what would sound wrong read aloud: citation markers that point at a
 // source (they render as links, not words), URLs, and leftover Markdown.
 function cleanForSpeech(text: string, sourceCount: number): string {
-  return stripCitationMarkers(text, sourceCount)
+  const cleaned = stripCitationMarkers(text, sourceCount)
     .replace(MARKDOWN_LINK, "$1")
     .replace(URL, (url) => url.match(/[.,;:!?]+$/)?.[0] ?? "")
     .replace(/<\s*>/g, "")
@@ -38,6 +71,7 @@ function cleanForSpeech(text: string, sourceCount: number): string {
     .replace(/\s{2,}/g, " ")
     .replace(/^[\s,;:]+/, "")
     .trim();
+  return spokenForms(cleaned);
 }
 
 // Ends a spoken line with a full stop when it has no closing punctuation, so

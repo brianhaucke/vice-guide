@@ -5,7 +5,9 @@ import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "r
 import type { SpeechGrant } from "@/lib/counselor/shared";
 import { SpeechPlayer, type SpeechError, type SpeechRequest } from "@/lib/voice/browser/player";
 import { RecorderError, TapRecorder, canRecord } from "@/lib/voice/browser/recorder";
+import { WavConversionError, canConvertToWav, recordingToWav } from "@/lib/voice/browser/to-wav";
 import { initialVoiceState, voiceReducer, type SpeechStatus, type VoiceTarget } from "@/lib/voice/browser/voice-turn";
+import { WAV_CONTENT_TYPE } from "@/lib/voice/wav";
 
 export type { VoiceTarget } from "@/lib/voice/browser/voice-turn";
 
@@ -105,11 +107,13 @@ export function useVoiceTurn(options: Options) {
   }
 
   // Mic tap. Starts a new turn (stopping Vicki if she's speaking) and runs it:
-  // record → transcribe → ask (the composer's own path) → speak.
+  // record → convert to WAV → transcribe → ask (the composer's own path) → speak.
   async function start(target: VoiceTarget) {
     const turn = supersede();
     const signal = turnRef.current.controller!.signal;
     dispatch({ type: "start", turn, target });
+    // Checked before the mic opens, so nothing is recorded that can't be sent.
+    if (!canConvertToWav()) return fail(turn, target, new WavConversionError("unsupported").message);
 
     const recorder = new TapRecorder();
     recorderRef.current = recorder;
@@ -124,12 +128,21 @@ export function useVoiceTurn(options: Options) {
     recorderRef.current = null;
     dispatch({ type: "recorded", turn });
 
+    // The server accepts only 16 kHz mono 16-bit WAV (see lib/voice/wav.ts).
+    let upload: Blob;
+    try {
+      upload = await recordingToWav(recording);
+    } catch (error) {
+      return fail(turn, target, error instanceof WavConversionError ? error.message : new WavConversionError("decode").message);
+    }
+    if (!isCurrent(turn)) return;
+
     let text: string;
     try {
       const response = await fetch("/api/voice/transcribe", {
         method: "POST",
-        headers: { "content-type": recording.type },
-        body: recording.blob,
+        headers: { "content-type": WAV_CONTENT_TYPE },
+        body: upload,
         signal,
       });
       const body = (await response.json().catch(() => null)) as {

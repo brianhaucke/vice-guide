@@ -27,17 +27,65 @@ export function clientIp(request: Request): string {
   return request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
 }
 
+const HOUR_MS = 3_600_000;
+
+// Seconds until the next top of the hour, when hourly budgets reset.
+function secondsToNextHour(now: number): number {
+  return Math.max(1, Math.ceil((HOUR_MS - (now % HOUR_MS)) / 1000));
+}
+
 // An app-wide hourly budget. `take(cost)` returns false once the hour's budget
-// is spent; it resets at the top of each hour.
+// is spent; it resets at the top of each hour. `release(cost)` gives back a
+// charge for work that was never started. Check and charge happen in one
+// synchronous step, so concurrent requests can't both fit into the last slot.
 export function hourlyBudget(limit: number) {
   let window = { hour: -1, used: 0 };
+  const current = () => {
+    const hour = Math.floor(Date.now() / HOUR_MS);
+    if (window.hour !== hour) window = { hour, used: 0 };
+    return window;
+  };
   return {
     take(cost = 1): boolean {
-      const hour = Math.floor(Date.now() / 3_600_000);
-      if (window.hour !== hour) window = { hour, used: 0 };
-      if (window.used + cost > limit) return false;
-      window.used += cost;
+      const now = current();
+      if (now.used + cost > limit) return false;
+      now.used += cost;
       return true;
+    },
+    release(cost = 1) {
+      const now = current();
+      now.used = Math.max(0, now.used - cost);
+    },
+  };
+}
+
+// The same hourly budget, kept separately per client. `take(key, cost)`
+// returns null when charged, or the seconds until the budget resets.
+export function perKeyHourlyBudget(limit: number) {
+  const byKey = new Map<string, { hour: number; used: number }>();
+  const entry = (key: string, hour: number) => {
+    let found = byKey.get(key);
+    if (!found || found.hour !== hour) {
+      found = { hour, used: 0 };
+      byKey.set(key, found);
+    }
+    return found;
+  };
+  return {
+    take(key: string, cost: number): number | null {
+      const now = Date.now();
+      const hour = Math.floor(now / HOUR_MS);
+      if (byKey.size > 10_000) {
+        for (const [k, value] of byKey) if (value.hour !== hour) byKey.delete(k);
+      }
+      const current = entry(key, hour);
+      if (current.used + cost > limit) return secondsToNextHour(now);
+      current.used += cost;
+      return null;
+    },
+    release(key: string, cost: number) {
+      const current = byKey.get(key);
+      if (current && current.hour === Math.floor(Date.now() / HOUR_MS)) current.used = Math.max(0, current.used - cost);
     },
   };
 }

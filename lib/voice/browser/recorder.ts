@@ -4,31 +4,15 @@
 // recording is collected as one blob (no timeslice), and the mic tracks are
 // stopped as soon as recording ends, however it ends.
 
-// Preferred first. Chrome/Android: WebM/Opus. Safari/iOS: MP4/AAC.
-const CANDIDATE_TYPES = [
-  "audio/webm;codecs=opus",
-  "audio/mp4;codecs=mp4a.40.2",
-  "audio/mp4",
-  "audio/webm",
-  "audio/ogg;codecs=opus",
-  "audio/aac",
-];
+// WebM/Opus only. The recording is converted to WAV in the browser before
+// upload (lib/voice/browser/to-wav.ts), and WebM is the format every tested
+// browser (Chrome, Safari on Mac, Safari on iPhone) both records and decodes.
+// Safari can't decode its own MP4 recordings, so there is deliberately no MP4
+// or browser-default fallback: a browser without WebM recording gets an error.
+const CANDIDATE_TYPES = ["audio/webm;codecs=opus", "audio/webm"];
 
-// Must match the allowlist in app/api/voice/transcribe/route.ts.
-export const UPLOADABLE_TYPES = [
-  "audio/webm",
-  "video/webm",
-  "audio/mp4",
-  "video/mp4",
-  "audio/x-m4a",
-  "audio/m4a",
-  "audio/aac",
-  "audio/ogg",
-  "audio/mpeg",
-  "audio/wav",
-  "audio/x-wav",
-  "audio/flac",
-];
+// Base types a finished recording may report.
+export const RECORDABLE_TYPES = ["audio/webm", "video/webm"];
 
 export const MAX_RECORDING_SECONDS = 60;
 
@@ -46,12 +30,14 @@ export class RecorderError extends Error {
   }
 }
 
-// The MIME type to record with: a preferred type, "" for the browser's
-// default, or null when this browser can't record at all.
+// The MIME type to record with: a WebM type, "" when this browser has
+// MediaRecorder but can't record WebM, or null when it can't record at all.
 export function supportedRecordingType(): string | null {
   if (typeof MediaRecorder === "undefined") return null;
   return CANDIDATE_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
 }
+
+const FORMAT_MESSAGE = "This browser can’t record in a format Vicki understands. You can type your question instead.";
 
 // Whether the mic button can work here: a secure page with getUserMedia and
 // MediaRecorder. Only call in the browser.
@@ -114,6 +100,8 @@ export class TapRecorder {
     }
     const preferred = supportedRecordingType();
     if (preferred === null) throw new RecorderError("unsupported", "This browser can’t record audio. You can type your question instead.");
+    // Checked before asking for the mic, so no permission prompt is wasted.
+    if (!preferred) throw new RecorderError("format", FORMAT_MESSAGE);
 
     this.discard = false;
     try {
@@ -131,10 +119,10 @@ export class TapRecorder {
 
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(this.stream, preferred ? { mimeType: preferred } : undefined);
+      recorder = new MediaRecorder(this.stream, { mimeType: preferred });
     } catch {
       this.releaseMic();
-      throw new RecorderError("format", "This browser can’t record in a format Vicki understands. You can type your question instead.");
+      throw new RecorderError("format", FORMAT_MESSAGE);
     }
     this.recorder = recorder;
     this.chunks = [];
@@ -155,9 +143,9 @@ export class TapRecorder {
       this.cleanup();
       const seconds = (performance.now() - this.startedAt) / 1000;
       if (this.discard) return this.finish?.(null);
-      const type = recorder.mimeType || preferred || this.chunks[0]?.type || "";
+      const type = recorder.mimeType || preferred;
       const base = type.split(";")[0].trim().toLowerCase();
-      if (!UPLOADABLE_TYPES.includes(base)) {
+      if (!RECORDABLE_TYPES.includes(base)) {
         return this.failure?.(new RecorderError("format", "This browser recorded in a format Vicki can’t read. You can type your question instead."));
       }
       this.finish?.({ blob: new Blob(this.chunks, { type }), type, seconds, autoStopped: this.autoStopped });
