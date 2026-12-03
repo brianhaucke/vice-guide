@@ -40,3 +40,25 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local-only project material (internal reports, research notes, voice spike)
+/reports/
+/research_notes/
+/app/spike/
+/app/api/spike/
+/VOICE_*.md
+
+# local test and QA artifacts
+*.log
+/playwright-report/
+/test-results/
+/.playwright*/
+*.wav
+*.mp3
+*.webm
+
+# local AI assistant and editor settings
+/.claude/
+CLAUDE.local.md
+/.idea/
+/.vscode/

@@ -1,36 +1,135 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Vice Guide
 
-## Getting Started
+**Your Leonida companion.** Vice Guide (VG) is an unofficial AI companion for *Grand Theft Auto VI* Story Mode. Ask Vicki about missions, secrets, vehicles and everything in between, by typing or by voice.
 
-First, run the development server:
+> **Unofficial fan project.** Vice Guide isn't affiliated with, endorsed by or sponsored by Rockstar Games or Take-Two Interactive. *Grand Theft Auto*, *GTA*, *Leonida* and related names and marks belong to their respective owners. This repository contains no game assets. Answers are AI-generated and may be wrong.
+
+<!-- Screenshots: add images to docs/ and uncomment.
+![Vice Guide on desktop](docs/screenshot-desktop.png)
+![Vice Guide on mobile](docs/screenshot-mobile.png)
+-->
+
+**Live demo:** coming soon. <!-- Replace with the demo URL. -->
+
+## What it does
+
+- **Ask Vicki anything about Story Mode.** You get one direct answer for each question, with mission-specific spoilers allowed. Vicki gives a brief warning before bigger spoilers. GTA Online isn't covered.
+- **Answers with sources.** Vicki uses OpenAI's built-in web search and shows the pages she drew on.
+- **Follow-up questions.** Recent questions and answers are sent along with each new question, so follow-ups keep their context.
+- **Optional tap-to-talk voice:**
+  1. Tap the mic and ask your question out loud.
+  2. Your recording is converted to WAV in the browser and transcribed by OpenAI.
+  3. The question is answered exactly like a typed one.
+  4. Vicki reads the answer aloud, using ElevenLabs text-to-speech.
+- **Built-in safeguards:**
+  - limits on question length and how often you can ask;
+  - hourly limits on voice requests and on audio length and characters spoken, to cap provider costs;
+  - a signed, short-lived token, so the speech endpoint reads aloud only Vicki's own answers.
+
+### Voice and browser support
+
+Voice is optional. Typing works everywhere.
+
+- **Recording** needs a browser that can record WebM/Opus audio with `MediaRecorder`. If your browser can't record, the mic button isn't shown; if it can't record WebM, Vicki tells you and suggests typing instead.
+- **Desktop Chrome** has had the most voice testing, using automated browser runs with the APIs mocked.
+- **iOS Safari** passed device checks on an earlier version of the voice pipeline. The current WAV-based pipeline hasn't yet been verified on a real iPhone, so full iOS Safari support isn't claimed.
+- **Android Chrome and Firefox** haven't been tested on real devices.
+
+## Tech stack
+
+- [Next.js](https://nextjs.org) 16 (App Router), React 19 and TypeScript
+- Tailwind CSS 4
+- [OpenAI](https://platform.openai.com) API:
+  - the Responses API with web search, for answers;
+  - speech-to-text, for voice questions.
+- [ElevenLabs](https://elevenlabs.io) text-to-speech, for spoken answers
+- Node's built-in test runner
+
+## Setup
+
+### Prerequisites
+
+- **Node.js 20.9 or newer**, the minimum Next.js 16 supports. Development used Node 22.
+- **An OpenAI API key.**
+- **An ElevenLabs API key and voice ID**, only if you want voice.
+
+### Install and run
 
 ```bash
+git clone https://github.com/brianhaucke/vice-guide.git
+cd vice-guide
+npm install
+cp .env.example .env.local   # then fill in your keys
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Set these in `.env.local`, which is gitignored. Never commit real keys.
 
-## Learn More
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `OPENAI_API_KEY` | Yes | — | Answers (`/api/ask`) and voice transcription |
+| `VOICE_ENABLED` | No | Off in production | Voice is always on in development. In production it's on only when this is `1`. |
+| `VOICE_SPEECH_SECRET` | For voice | — | Signs the speech token. Use at least 32 characters, for example from `openssl rand -base64 32`. Server-only: never prefix it with `NEXT_PUBLIC_`. |
+| `ELEVENLABS_API_KEY` | For voice | — | ElevenLabs text-to-speech |
+| `ELEVENLABS_VOICE_ID` | For voice | — | The ElevenLabs voice Vicki speaks with. Choose any voice your account can use. |
+| `ELEVENLABS_MODEL_ID` | No | `eleven_flash_v2_5` | ElevenLabs model |
+| `OPENAI_TRANSCRIBE_MODEL` | No | `gpt-transcribe` | OpenAI transcription model |
 
-To learn more about Next.js, take a look at the following resources:
+> **Costs:** answering questions and handling voice use paid API services from OpenAI and ElevenLabs. Set spending limits in your OpenAI and ElevenLabs dashboards. The app's own rate limits are a safeguard, not a hard cap.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the development server |
+| `npm run build` | Production build |
+| `npm start` | Serve the production build |
+| `npm run lint` | ESLint |
+| `npm test` | Run the automated tests |
 
-## Deploy on Vercel
+The automated tests run on Node's built-in test runner. They never contact OpenAI or ElevenLabs: those calls are replaced with stubs, and the tests use dummy keys.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+To run `npx tsc --noEmit` on its own, run `npm run build` or `npm run dev` once first. Next.js generates some of the types it needs.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Project structure
+
+```
+vice-guide/
+├── app/
+│   ├── api/
+│   │   ├── ask/         Answers questions (OpenAI + web search)
+│   │   └── voice/       Transcribe (speech-to-text) and speak (text-to-speech)
+│   └── page.tsx         Main page; UI components and hooks sit alongside it
+├── lib/
+│   ├── counselor/       Prompts, answer formatting, citations, speech text and token
+│   └── voice/           WAV handling, rate limits, browser recording and playback
+└── tests/               Automated tests
+```
+
+## How it was built
+
+Vice Guide was developed with AI coding assistance. A human directed the product, made the technical decisions, set the test strategy and did the final reviews.
+
+- **Plan first.** Each feature started as a written plan and a review before any code changed.
+- **Prototype, then integrate.** Voice was prototyped in a separate spike, then rebuilt in the main app.
+- **Test with stubs.** Changes came with automated tests that stub the AI providers, so they run offline and cost nothing.
+- **Check on real devices.** Behavior was checked manually in desktop and mobile browsers.
+- **Review before committing.** Changes were reviewed and approved before being committed.
+
+## Known limitations
+
+- **Rate limits live in server memory.** They reset on restart and aren't shared between server instances, so a public deployment would need a shared store.
+- **Per-IP limits trust `x-forwarded-for`.** Only run it behind a proxy that sets this header.
+- **Voice needs two paid services,** OpenAI and ElevenLabs.
+- **Answers depend on what's published online** about GTA VI, and may be incomplete or wrong.
+- **Before deploying,** upgrade Next.js to 16.4.5 or newer. The pinned 16.4.3 is covered by published Next.js advisories that are fixed in 16.4.5.
+
+## License
+
+The original source code in this repository is released under the [MIT License](LICENSE).
+
+The license covers only the original code written for this project. It grants no rights to *Grand Theft Auto*, Rockstar Games' or Take-Two Interactive's names, trademarks, characters or other intellectual property, all of which remain theirs.
