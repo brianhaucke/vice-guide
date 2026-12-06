@@ -31,7 +31,7 @@
 Voice is optional. Typing works everywhere.
 
 - **Recording** needs a browser that can record WebM/Opus audio with `MediaRecorder`. If your browser can't record, the mic button isn't shown; if it can't record WebM, Vicki tells you and suggests typing instead.
-- **Desktop Chrome** has had the most voice testing, using automated browser runs with the APIs mocked.
+- **Desktop Chrome** has had the most voice testing, using local automated browser runs (not included in this repository) with the APIs mocked.
 - **iOS Safari** passed device checks on an earlier version of the voice pipeline. The current WAV-based pipeline hasn't yet been verified on a real iPhone, so full iOS Safari support isn't claimed.
 - **Android Chrome and Firefox** haven't been tested on real devices.
 
@@ -91,9 +91,30 @@ Set these in `.env.local`, which is gitignored. Never commit real keys.
 | `npm run lint` | ESLint |
 | `npm test` | Run the automated tests |
 
-The automated tests run on Node's built-in test runner. They never contact OpenAI or ElevenLabs: those calls are replaced with stubs, and the tests use dummy keys.
-
 To run `npx tsc --noEmit` on its own, run `npm run build` or `npm run dev` once first. Next.js generates some of the types it needs.
+
+## Testing and quality
+
+The project has **157 automated tests**, run with `npm test` on Node's built-in test runner. They run offline in a few seconds and never contact OpenAI or ElevenLabs: outgoing requests are intercepted, and the tests use dummy keys.
+
+What the tests cover:
+
+- **Audio uploads are checked before they cost money.** The server accepts only the exact audio format the app produces. Tests try dozens of malformed or disguised files, such as wrong sample rates, stereo, compressed audio labelled as WAV, and headers that lie about their length. Each one is refused before any paid API is called.
+- **Spending limits hold under load.** Voice time is capped each hour, per user and for the whole app. Tests send simultaneous uploads and confirm that these in-memory budgets are never exceeded, down to the exact second.
+- **Refused voice requests never reach a paid provider.** Tests confirm that a voice request refused for bad input, a limit or missing configuration makes no call to OpenAI or ElevenLabs.
+- **Vicki reads aloud only her own answers.** Tests confirm that edited answers, forged or expired tokens and extra fields sent by the browser are all refused, and that each answer plays at most three times.
+- **The spoken answer matches the screen.** A test checks that spoken text uses only words from the displayed answer, in order, apart from a few approved pronunciation fixes.
+- **Private content stays out of the voice logs.** Tests confirm that transcripts and spoken answers don't appear in the voice routes' logs, and that provider error details never reach the browser.
+
+How each kind of testing fits:
+
+| Kind | What it covers |
+|---|---|
+| Automated tests (in this repo) | Server routes, validation, limits and voice logic, with the AI providers and browser APIs replaced by stand-ins |
+| Local automated browser runs (not in this repo) | The voice flow in desktop Chrome, with the APIs mocked |
+| Manual device checks | Real desktop and mobile browsers; see [Voice and browser support](#voice-and-browser-support) |
+
+The automated tests don't cover real devices or real provider responses. There is no CI yet.
 
 ## Project structure
 
