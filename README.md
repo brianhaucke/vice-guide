@@ -4,10 +4,24 @@
 
 > **Unofficial fan project.** Vice Guide isn't affiliated with, endorsed by or sponsored by Rockstar Games or Take-Two Interactive. *Grand Theft Auto*, *GTA*, *Leonida* and related names and marks belong to their respective owners. This repository contains no game assets. Answers are AI-generated and may be wrong.
 
-<!-- Screenshots: add images to docs/ and uncomment.
-![Vice Guide on desktop](docs/screenshot-desktop.png)
-![Vice Guide on mobile](docs/screenshot-mobile.png)
--->
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/screenshot-home.png" alt="Vice Guide home screen with the question box, mic button and Ask Vicki button" width="100%">
+      <br><sub><b>Ask Vicki anything</b><br>Type a Story Mode question or tap the mic.</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/screenshot-answer.png" alt="Vicki's answer to a question about making money early in Story Mode, with numbered citations and a list of sources" width="100%">
+      <br><sub><b>Answers with sources</b><br>A direct answer, with numbered citations to the pages it used.</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/screenshot-voice.png" alt="Voice recording in progress, with a running timer, a stop button and a Listening message" width="100%">
+      <br><sub><b>Tap to talk</b><br>Ask out loud; Vicki can read the answer back.</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>Screenshots taken on a 390 px-wide mobile viewport. The answer is a real response from Vice Guide; answers vary and may be wrong.</sub>
 
 **Live demo:** coming soon. <!-- Replace with the demo URL. -->
 
