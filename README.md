@@ -23,7 +23,7 @@
 
 <sub>Screenshots taken on a 390 px-wide mobile viewport. The answer is a real response from Vice Guide; answers vary and may be wrong.</sub>
 
-**Live demo:** coming soon. <!-- Replace with the demo URL. -->
+**Case study:** <https://brianhaucke.github.io/vice-guide/> · **Live demo:** coming soon. <!-- Replace with the demo URL. -->
 
 ## What it does
 
@@ -46,7 +46,7 @@ Voice is optional. Typing works everywhere.
 
 - **Recording** needs a browser that can record WebM/Opus audio with `MediaRecorder`. If your browser can't record, the mic button isn't shown; if it can't record WebM, Vicki tells you and suggests typing instead.
 - **Desktop Chrome** has had the most voice testing, using local automated browser runs (not included in this repository) with the APIs mocked.
-- **iOS Safari** passed device checks on an earlier version of the voice pipeline. The current WAV-based pipeline hasn't yet been verified on a real iPhone, so full iOS Safari support isn't claimed.
+- **iOS Safari** passed device checks on an earlier version of the voice pipeline. The browser-side WAV conversion was later checked on iPhone Safari with a standalone test page, but the complete WAV voice flow hasn't yet been run end to end on a real iPhone, so full iOS Safari support isn't claimed.
 - **Android Chrome and Firefox** haven't been tested on real devices.
 
 ## Tech stack
@@ -130,6 +130,20 @@ How each kind of testing fits:
 
 The automated tests don't cover real devices or real provider responses. There is no CI yet.
 
+## Quality strategy and engineering judgment
+
+Vice Guide is where I applied a QA discipline to an AI product: one whose answers are unpredictable, whose mistakes can mislead users, and whose usage can create real provider costs. AI coding tools drafted much of the implementation and many of the tests. My part was the product direction and the quality strategy: deciding what could go wrong, what needed proof, and when the evidence was good enough.
+
+- **Risk first.** Before deciding what to test, I identified the failures that would matter most: confident but wrong answers, runaway provider costs, the speech endpoint being misused to read arbitrary text, private speech ending up in logs, and audio that behaves differently across browsers. Each became a tested safeguard or a documented limitation.
+- **Test at the cheapest layer that proves the point.** Validation, limits and token rules are tested offline with the providers stubbed. Mocked browser runs exercise the voice flow in desktop Chrome. Real devices are kept for what simulation can't show, such as iPhone audio playback. [Testing and quality](#testing-and-quality) lists what each layer covers.
+- **Safeguards must fail closed.** Tests focus on what each safeguard should refuse, not only what it should allow, and check that the refusal happens before any paid call.
+- **AI output is untrusted by default.** Vicki's instructions require her to separate confirmed facts from speculation, not carry details over from earlier GTA games, and say when the evidence is thin. Every answer shows its sources so players can check them. Answer accuracy isn't measured automatically yet.
+- **AI-written code gets the same review as any other change.** Each feature started as a written plan, reviewed before any code changed. Voice was prototyped in a separate spike, then rebuilt in the main app. I directed and reviewed the implementation and approved significant changes before they were committed.
+- **Constraints shaped the strategy.** When the API budget ran low, I shifted validation to offline tests with intercepted requests instead of slowing down. The suite runs in seconds and costs nothing.
+- **Claims match the evidence.** Each statement about coverage and device support is tied to a specific run and version. The iPhone checks that passed predate the current WAV recording flow, so full iOS support isn't claimed (see [Voice and browser support](#voice-and-browser-support)).
+
+**Next quality steps:** one end-to-end voice turn on a real iPhone with the current WAV flow, device checks on Android Chrome and Firefox, a small evaluation set for answer accuracy, and CI to run the tests on every push.
+
 ## Project structure
 
 ```
@@ -144,16 +158,6 @@ vice-guide/
 │   └── voice/           WAV handling, rate limits, browser recording and playback
 └── tests/               Automated tests
 ```
-
-## How it was built
-
-Vice Guide was developed with AI coding assistance. A human directed the product, made the technical decisions, set the test strategy and did the final reviews.
-
-- **Plan first.** Each feature started as a written plan and a review before any code changed.
-- **Prototype, then integrate.** Voice was prototyped in a separate spike, then rebuilt in the main app.
-- **Test with stubs.** Changes came with automated tests that stub the AI providers, so they run offline and cost nothing.
-- **Check on real devices.** Behavior was checked manually in desktop and mobile browsers.
-- **Review before committing.** Changes were reviewed and approved before being committed.
 
 ## Known limitations
 
