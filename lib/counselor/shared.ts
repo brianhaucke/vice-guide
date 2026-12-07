@@ -63,7 +63,9 @@ export type AskRequest = {
 
 export type AskErrorCode =
   | "invalid_request"
+  | "bad_origin"
   | "rate_limited"
+  | "daily_limit"
   | "unavailable"
   | "not_configured"
   | "timeout"

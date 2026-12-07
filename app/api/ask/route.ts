@@ -13,7 +13,7 @@ import {
   type ChatMessage,
   type SpeechGrant,
 } from "@/lib/counselor/shared";
-import { isVoiceEnabled } from "@/lib/voice/guard";
+import { isForeignOrigin, isVoiceEnabled } from "@/lib/voice/guard";
 
 // Development-only safeguard. These counters live in server memory: they reset
 // whenever the server restarts (including dev reloads) and aren't shared across
@@ -23,19 +23,21 @@ const APP_PER_DAY = 45;
 const recentByIp = new Map<string, number[]>();
 let dailyCount = { day: "", count: 0 };
 
-function checkRateLimit(ip: string): number | null {
+type RateLimitHit = { limit: "daily" | "per_minute"; waitSeconds: number };
+
+function checkRateLimit(ip: string): RateLimitHit | null {
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
   if (dailyCount.day !== day) dailyCount = { day, count: 0 };
   if (dailyCount.count >= APP_PER_DAY) {
     const nextDay = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
-    return Math.ceil((nextDay - now) / 1000);
+    return { limit: "daily", waitSeconds: Math.ceil((nextDay - now) / 1000) };
   }
 
   const recent = (recentByIp.get(ip) ?? []).filter((time) => now - time < 60_000);
   if (recent.length >= PER_IP_PER_MINUTE) {
     recentByIp.set(ip, recent);
-    return Math.ceil((recent[0] + 60_000 - now) / 1000);
+    return { limit: "per_minute", waitSeconds: Math.ceil((recent[0] + 60_000 - now) / 1000) };
   }
 
   recent.push(now);
@@ -43,6 +45,19 @@ function checkRateLimit(ip: string): number | null {
   dailyCount.count += 1;
   return null;
 }
+
+// What each limit tells the player. The daily cap is app-wide, so it mustn't
+// sound like the player did something wrong.
+const LIMIT_REPLIES = {
+  per_minute: {
+    code: "rate_limited",
+    message: "You’re asking faster than Vicki can answer. Please wait a moment.",
+  },
+  daily: {
+    code: "daily_limit",
+    message: "Vice Guide has reached its daily question limit. Please try again tomorrow.",
+  },
+} as const satisfies Record<RateLimitHit["limit"], { code: AskErrorCode; message: string }>;
 
 function parseRequest(body: unknown): AskRequest | string {
   if (typeof body !== "object" || body === null) return "not_object";
@@ -127,6 +142,14 @@ function reply(body: AskResponse, status = 200) {
 }
 
 export async function POST(request: Request) {
+  // Same check as the voice routes: a browser on another site can't spend this
+  // app's answers. Requests without an Origin header (curl, scripts) still pass
+  // and are covered by the rate limits.
+  if (isForeignOrigin(request)) {
+    console.warn("[counselor] rejected request: bad_origin");
+    return reply({ ok: false, error: { code: "bad_origin", message: "Cross-site requests are not allowed." } }, 403);
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -150,20 +173,11 @@ export async function POST(request: Request) {
   }
 
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-  const waitSeconds = checkRateLimit(ip);
-  if (waitSeconds !== null) {
-    console.warn("[counselor] rejected request: local_rate_limit");
-    return reply(
-      {
-        ok: false,
-        error: {
-          code: "rate_limited",
-          message: "You’re asking faster than Vicki can answer. Please wait a moment.",
-          retryAfterSeconds: waitSeconds,
-        },
-      },
-      429,
-    );
+  const hit = checkRateLimit(ip);
+  if (hit !== null) {
+    console.warn(`[counselor] rejected request: ${hit.limit === "daily" ? "daily_limit" : "local_rate_limit"}`);
+    const { code, message } = LIMIT_REPLIES[hit.limit];
+    return reply({ ok: false, error: { code, message, retryAfterSeconds: hit.waitSeconds } }, 429);
   }
 
   const result = await generateAnswer(buildInstructions(parsed.mode), parsed.messages, {

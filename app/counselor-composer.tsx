@@ -626,18 +626,80 @@ export default function CounselorComposer({ voiceEnabled = false }: { voiceEnabl
         </div>
 
 
-        <p className="mt-5 text-xs leading-relaxed text-muted sm:text-sm">
-          If you ask by text, your question is sent to OpenAI to generate a response.
-          {voiceOn && (
-            <span data-voice="privacy">
-              {" "}
-              If you ask by voice, your recording is sent to OpenAI for transcription, and the
-              resulting answer text is sent to ElevenLabs to generate spoken audio.
-            </span>
-          )}{" "}
-          Please refer to each provider’s privacy policy for information about data handling
-          and retention. Answers aren’t verified. Don’t include personal info.
-        </p>
+        <div className="mt-5 text-xs leading-relaxed text-muted sm:text-sm">
+          <p>
+            If you ask by text, your question is sent to OpenAI to generate a response.
+            {voiceOn && (
+              <span data-voice="privacy">
+                {" "}
+                If you ask by voice, your recording is sent to OpenAI for transcription, and the
+                resulting answer text is sent to ElevenLabs to generate spoken audio.
+              </span>
+            )}{" "}
+            Answers aren’t verified. Don’t include personal info.
+          </p>
+          <details data-privacy="details" className="group mt-2">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded underline decoration-line underline-offset-2 transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+              How your data is handled
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-3 transition-transform group-open:rotate-180"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li>
+                Vice Guide has no accounts, database or cookies. Your conversation stays in this
+                browser tab and is gone when you reload or close it.
+              </li>
+              <li>
+                Vice Guide’s server doesn’t save your questions
+                {voiceOn ? ", recordings" : ""} or answers. Its logs record technical details, such
+                as timings and sizes, not what you asked.
+              </li>
+              <li>
+                To apply usage limits, the server holds your IP address in memory. It isn’t written
+                to a database or to Vice Guide’s logs. The hosting provider may keep its own
+                standard request logs.
+              </li>
+              <li>
+                What you send is handled under the providers’ own policies, including how long they
+                keep it:{" "}
+                <a
+                  href="https://openai.com/policies/privacy-policy/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-line underline-offset-2 transition-colors hover:text-cyan"
+                >
+                  OpenAI privacy policy
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+                {voiceOn && (
+                  <>
+                    {" · "}
+                    <a
+                      href="https://elevenlabs.io/privacy-policy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline decoration-line underline-offset-2 transition-colors hover:text-cyan"
+                    >
+                      ElevenLabs privacy policy
+                      <span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  </>
+                )}
+                .
+              </li>
+            </ul>
+          </details>
+        </div>
       </form>
 
       {conversation && (
