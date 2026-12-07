@@ -10,7 +10,7 @@
     "test": "node --no-warnings --import ./tests/support/register.mjs --test \"tests/*.test.ts\""
   },
   "dependencies": {
-    "next": "16.4.3",
+    "next": "16.4.6",
     "openai": "^7.57.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -21,7 +21,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
