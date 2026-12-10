@@ -46,7 +46,7 @@ Voice is optional. Typing works everywhere.
 
 - **Recording** needs a browser that can record WebM/Opus audio with `MediaRecorder`. If your browser can't record, the mic button isn't shown; if it can't record WebM, Vicki tells you and suggests typing instead.
 - **Desktop Chrome** has had the most voice testing, using local automated browser runs (not included in this repository) with the APIs mocked.
-- **iOS Safari** passed device checks on an earlier version of the voice pipeline. The browser-side WAV conversion was later checked on iPhone Safari with a standalone test page, but the complete WAV voice flow hasn't yet been run end to end on a real iPhone, so full iOS Safari support isn't claimed.
+- **iOS Safari and iOS Chrome** passed device checks on an earlier version of the voice pipeline. The browser-side WAV conversion was later checked on iPhone Safari with a standalone test page.
 - **Android Chrome and Firefox** haven't been tested on real devices.
 
 ## Tech stack
